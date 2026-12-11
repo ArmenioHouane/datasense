@@ -49,6 +49,9 @@ jobs:
       - name: Testes de lógica
         run: npm run -s test:logic
 
+      - name: Testes da API local (a que corre dentro da app, com a autenticação local)
+        run: npm run -s test:local
+
       - name: Testes da app com o servidor real
         run: npm run -s test:ui
 

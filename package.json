@@ -13,10 +13,11 @@
     "test:server": "npm --prefix server test",
     "test:client": "node --test --test-concurrency=1 tests-integration/*.test.ts",
     "test:ui": "EXPO_PUBLIC_API_URL=http://127.0.0.1:8790 jest --runInBand",
-    "test": "npm run -s test:server && npm run -s test:client && npm run -s test:logic && npm run -s test:ui",
+    "test": "npm run -s test:server && npm run -s test:client && npm run -s test:logic && npm run -s test:local && npm run -s test:ui",
     "validate": "npm run -s typecheck && npm run -s lint && npm test && expo export --platform android --output-dir dist",
     "test:logic": "tsc -p tsconfig.test.json && TZ=Africa/Maputo node --test .test-build/src/__tests__/logic.test.js .test-build/src/__tests__/sms.test.js",
-    "ios": "expo run:ios"
+    "ios": "expo run:ios",
+    "test:local": "node --import ./tests-integration/use-local-auth.mjs --test tests-integration/local.test.ts"
   },
   "dependencies": {
     "@expo/metro-runtime": "~6.1.2",
@@ -28,6 +29,7 @@
     "expo-clipboard": "~8.0.8",
     "expo-notifications": "~0.32.17",
     "expo-secure-store": "~15.0.7",
+    "expo-sqlite": "~16.0.10",
     "expo-status-bar": "~3.0.9",
     "expo-system-ui": "~6.0.9",
     "react": "19.1.0",

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { BottomSheet, Button, Icon, Text, TextField } from '@/components';
 import { useTheme } from '@/theme/ThemeProvider';
-import { checkServer, DEFAULT_API_URL, normalizeServerUrl, SERVER_SWITCH, useServerStore, type ServerCheck } from '@/rn/server';
+import { checkServer, DEFAULT_API_URL, isLocalUrl, normalizeServerUrl, SERVER_SWITCH, useServerStore, type ServerCheck } from '@/rn/server';
 import { useCatalogStore } from '@/store/catalog';
 import { snackbar } from '@/store/snackbar';
 
@@ -13,8 +13,8 @@ export function ServerLink() {
   if (!SERVER_SWITCH) return null;
   return (
     <View style={{ alignItems: 'center', marginTop: 16 }}>
-      <Text variant="bodySmall" color="onSurfaceVariant" align="center">Servidor: {url.replace(/^https?:\/\//, '')}</Text>
-      <Button testID="server-open" label="Alterar servidor" variant="text" size="small" icon="hub" onPress={() => setOpen(true)} />
+      <Text variant="bodySmall" color="onSurfaceVariant" align="center">{isLocalUrl(url) ? 'Modo local: os dados ficam neste telemóvel' : `Servidor: ${url.replace(/^https?:\/\//, '')}`}</Text>
+      <Button testID="server-open" label={isLocalUrl(url) ? 'Usar um servidor' : 'Alterar servidor'} variant="text" size="small" icon="hub" onPress={() => setOpen(true)} />
       <ServerSheet visible={open} onClose={() => setOpen(false)} />
     </View>
   );
@@ -24,12 +24,12 @@ export function ServerSheet({ visible, onClose }: { visible: boolean; onClose: (
   const { colors } = useTheme();
   const current = useServerStore((s) => s.url);
   const setServer = useServerStore((s) => s.set);
-  const [value, setValue] = useState(current);
+  const [value, setValue] = useState(isLocalUrl(current) ? '' : current);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ServerCheck | null>(null);
   useEffect(() => {
     if (visible) {
-      setValue(current);
+      setValue(isLocalUrl(current) ? '' : current);
       setResult(null);
     }
   }, [visible, current]);
@@ -50,14 +50,14 @@ export function ServerSheet({ visible, onClose }: { visible: boolean; onClose: (
     await setServer(url);
     void useCatalogStore.getState().load(true);
     onClose();
-    snackbar(`Ligado a ${target.replace(/^https?:\/\//, '')}`);
+    snackbar(isLocalUrl(target) ? 'Modo local: os dados ficam neste telemóvel' : `Ligado a ${target.replace(/^https?:\/\//, '')}`);
   };
 
   return (
     <BottomSheet visible={visible} onClose={onClose} testID="server-sheet">
       <Text variant="titleLarge">Servidor da API</Text>
       <Text variant="bodyMedium" color="onSurfaceVariant" style={{ marginTop: 4, marginBottom: 18 }}>
-        Para testar com o servidor no teu PC, usa o IP do PC na mesma rede Wi-Fi (ex.: 192.168.1.20:8080). No emulador: 10.0.2.2:8080.
+        {isLocalUrl(DEFAULT_API_URL) ? 'Por omissão a app funciona só neste telemóvel, sem rede. Para usar um servidor, indica o endereço. ' : ''}Para testar com o servidor no teu PC, usa o IP do PC na mesma rede Wi-Fi (ex.: 192.168.1.20:8080). No emulador: 10.0.2.2:8080.
       </Text>
       <TextField
         testID="server-url"
@@ -85,7 +85,7 @@ export function ServerSheet({ visible, onClose }: { visible: boolean; onClose: (
         <Button testID="server-test" label="Testar" variant="outlined" style={{ flex: 1 }} disabled={!normalized || busy} onPress={() => void test()} />
         <Button testID="server-save" label="Guardar" icon="check" style={{ flex: 2 }} loading={busy} disabled={!normalized} onPress={() => void save(normalized === DEFAULT_API_URL ? null : normalized)} />
       </View>
-      {current !== DEFAULT_API_URL ? <Button label={`Repor ${DEFAULT_API_URL.replace(/^https?:\/\//, '')}`} variant="text" size="small" style={{ alignSelf: 'center', marginTop: 8 }} onPress={() => void save(null)} /> : null}
+      {current !== DEFAULT_API_URL ? <Button label={isLocalUrl(DEFAULT_API_URL) ? 'Voltar ao modo local' : `Repor ${DEFAULT_API_URL.replace(/^https?:\/\//, '')}`} variant="text" size="small" style={{ alignSelf: 'center', marginTop: 8 }} onPress={() => void save(null)} /> : null}
     </BottomSheet>
   );
 }

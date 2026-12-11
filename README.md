@@ -64,11 +64,13 @@ hora, concilia com o saldo da operadora e recomenda o pacote ideal.
 ```
 datasense/
 ├── App.tsx · index.ts · app.json   Entrada da app Expo e configuração
+├── metro.config.js                 Liga o código do servidor à app (modo local)
 ├── src/
 │   ├── api/                        Cliente HTTP e tipos da API
 │   ├── app/                        Ligação app ↔ servidor ↔ sistema (Bridge)
 │   ├── auth/                       Sessão
 │   ├── components/                 Componentes Material 3
+│   ├── local/                      API embutida na app: despachante, autenticação local e shims do Node
 │   ├── native/                     Wrappers do módulo nativo, alertas, notificações, USSD
 │   ├── navigation/                 Navegação e deep links (datasense://)
 │   ├── screens/                    Ecrãs por área
@@ -115,17 +117,21 @@ debug) que se instala em qualquer emulador ou telemóvel.
    compila (≈ 20–30 min na primeira vez). Também corre automaticamente em cada tag `v*`.
 2. **Descarregar:** no fim da execução, em *Artifacts*, `datasense-apk`.
 3. **Instalar:** arrastar o `.apk` para o [Expo Orbit](https://expo.dev/orbit), ou `adb install datasense-xxxx.apk`.
-4. **Ligar à API:** com o servidor a correr no PC, no ecrã de entrada tocar em **Alterar servidor**:
-   - emulador → `10.0.2.2:8080`
-   - telemóvel na mesma rede Wi-Fi → `IP-do-PC:8080` (no Windows: `ipconfig`)
-   - **Testar** confirma a ligação antes de guardar. Se falhar, permitir a porta 8080 na firewall.
+4. **Usar:** o APK abre em **modo local**: crie a conta no próprio ecrã de entrada e os dados ficam
+   no telemóvel (SQLite), sem servidor nem rede. Funciona em redes que bloqueiam o dispositivo.
+   Para ligar a uma API real, toque em **Usar um servidor** e indique o endereço
+   (emulador → `10.0.2.2:8080`; telemóvel na mesma Wi-Fi → `IP-do-PC:8080`); **Voltar ao modo local** repõe o padrão.
 
-> O APK de teste permite HTTP e mostra “Alterar servidor”. Em produção (sem `DS_ALLOW_HTTP` nem
-> `EXPO_PUBLIC_SERVER_SWITCH`) o Android exige HTTPS e o servidor fica fixo.
+> O modo local corre **o mesmo código do servidor** (`server/src`: rotas, validações, regras e migrações) dentro
+> da app, sobre `expo-sqlite`; o `metro.config.js` troca os módulos do Node por versões para a app
+> (`src/local/shims`) e o `auth.ts` por `src/local/auth.ts`. A conta e os dados são só deste telemóvel:
+> desinstalar a app apaga-os, e não há sincronização entre dispositivos.
+>
+> Para gerar um APK ligado a uma API, indique `api_url` ao correr o workflow (ou a variável
+> `EXPO_PUBLIC_API_URL` do repositório): desliga o modo local. Fora disso, em produção, o Android exige HTTPS.
 
 **Alternativa — EAS Build:** `npx eas-cli build -p android --profile preview` (usa `eas.json`).
 
-**API por omissão nos APK:** *Settings › Secrets and variables › Actions › Variables* → `EXPO_PUBLIC_API_URL`.
 
 ## Catálogo de pacotes e leitura de SMS
 
@@ -161,6 +167,7 @@ colando a SMS ou com *Partilhar → DataSense*.
 | `npm run test:server` | Integração HTTP: contas, sessões, segurança, CRUD, isolamento, consumo, insights, persistência |
 | `npm run test:client` | Cliente contra o servidor real: rede perdida, offline, renovação de sessão, respostas inválidas |
 | `npm run test:logic` | Operadora pelo SIM, saldo, leitor de SMS, plano de alertas, formatação |
+| `npm run test:local` | API local (a que corre na app): SHA-256, autenticação local e o fluxo completo sem rede |
 | `npm run test:ui` | App completa **com o servidor real**: cada ecrã, caminhos Android do módulo nativo |
 | `npm run validate` | Tudo acima + bundle Android (Hermes) |
 
@@ -174,7 +181,8 @@ colando a SMS ou com *Partilhar → DataSense*.
 | Variável | Onde | Notas |
 |---|---|---|
 | `AUTH_SECRET` | `server/.env` | Obrigatório em produção (≥ 32 caracteres); sem ele a API não arranca em `NODE_ENV=production` |
-| `EXPO_PUBLIC_API_URL` | `.env` da app, `eas.json` ou variável do repositório | URL da API; HTTPS em release |
+| `EXPO_PUBLIC_LOCAL_MODE` | `.env` / workflow | `1` = API embutida na app (dados no telemóvel, sem servidor). O workflow do APK ativa-o por omissão |
+| `EXPO_PUBLIC_API_URL` | `.env` da app, `eas.json` ou variável do repositório | URL da API (com `EXPO_PUBLIC_LOCAL_MODE` vazio); HTTPS em release |
 | `EXPO_PUBLIC_SERVER_SWITCH` | `.env` / workflow | `1` mostra “Alterar servidor” (só APK de teste) |
 | `DS_ALLOW_HTTP` | `.env` / workflow | `1` permite HTTP no APK de release (só testes) |
 

@@ -7,7 +7,13 @@ import { create } from 'zustand';
  * - Builds de teste (EXPO_PUBLIC_SERVER_SWITCH=1, ou em desenvolvimento) permitem mudar o servidor
  *   no ecrã de entrada — útil para apontar o telemóvel para o PC sem voltar a compilar.
  */
-export const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8080').replace(/\/+$/, '');
+/** Endereço especial: a API corre dentro da app (SQLite no telemóvel), sem rede nem servidor. */
+export const LOCAL_PREFIX = 'local://';
+export const LOCAL_URL = 'local://device';
+/** Build “local primeiro”: por omissão a app usa a API embutida (EXPO_PUBLIC_LOCAL_MODE=1). */
+export const LOCAL_MODE = process.env.EXPO_PUBLIC_LOCAL_MODE === '1';
+export const isLocalUrl = (u: string) => u.startsWith(LOCAL_PREFIX);
+export const DEFAULT_API_URL = LOCAL_MODE ? LOCAL_URL : (process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8080').replace(/\/+$/, '');
 export const SERVER_SWITCH = process.env.EXPO_PUBLIC_SERVER_SWITCH === '1' || (typeof __DEV__ !== 'undefined' && __DEV__);
 
 const KEY = 'ds.server.v1';
@@ -31,6 +37,7 @@ export type ServerCheck = { ok: true; ms: number } | { ok: false; message: strin
 
 /** Testa se o endereço responde como uma API DataSense (GET /health). */
 export async function checkServer(url: string, timeoutMs = 6000, fetchImpl: typeof fetch = (i, init) => globalThis.fetch(i, init)): Promise<ServerCheck> {
+  if (isLocalUrl(url)) return { ok: true, ms: 0 };
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   const start = Date.now();

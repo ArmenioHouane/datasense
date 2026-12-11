@@ -28,6 +28,9 @@ jobs:
     env:
       # Prioridade: input manual › variável do repositório (Settings › Variables) › emulador.
       EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8080' }}
+      # Modo local (por omissão): a API corre dentro da app e os dados ficam no telemóvel, sem rede nem servidor.
+      # Só se desliga se indicar uma API (input api_url ou variável EXPO_PUBLIC_API_URL).
+      EXPO_PUBLIC_LOCAL_MODE: ${{ (inputs.api_url != '' || vars.EXPO_PUBLIC_API_URL != '') && '0' || '1' }}
       EXPO_PUBLIC_SERVER_SWITCH: '1'
       DS_ALLOW_HTTP: '1'
     steps:
@@ -86,7 +89,7 @@ jobs:
           echo "file=datasense-${SHA}.apk" >> "$GITHUB_OUTPUT"
           echo "### APK pronto" >> "$GITHUB_STEP_SUMMARY"
           echo "- Ficheiro: \`datasense-${SHA}.apk\` (Artifacts, em baixo)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- API embutida: \`${EXPO_PUBLIC_API_URL}\` (alterável na app)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EXPO_PUBLIC_LOCAL_MODE" = "1" ]; then echo "- Modo: **local** (sem servidor; os dados ficam no telemóvel)" >> "$GITHUB_STEP_SUMMARY"; else echo "- API embutida: \`${EXPO_PUBLIC_API_URL}\` (alterável na app)" >> "$GITHUB_STEP_SUMMARY"; fi
           echo "- Instalar: arrastar o APK para o Expo Orbit, ou \`adb install\`" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
