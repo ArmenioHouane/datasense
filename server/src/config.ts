@@ -31,7 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     authSecret: secret,
     accessTtl: int(env.ACCESS_TOKEN_TTL, 900),
     refreshTtl: int(env.REFRESH_TOKEN_TTL, 30 * 24 * 3600),
-    corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s: string) => s.trim()).filter(Boolean),
     env: mode,
     now: () => Date.now(),
     ...overrides,
