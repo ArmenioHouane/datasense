@@ -1,0 +1,176 @@
+import { useMemo } from 'react';
+import { create } from 'zustand';
+import { ApiError } from '../api/client';
+import type { HistoryFilter, MonthSummary, PackageRecord, RecordSource, RegisterMode } from '../api/types';
+import { optimisticRecord, uid, type OutboxOp } from '../sync/outbox';
+import { syncUsage } from '../sync/usageSync';
+import { api, outbox } from '../rn/api';
+import { outboxStorage, readJson, usageCursor, writeJson } from '../rn/storage';
+import { hasUsageAccess, usageSource } from '../native/device';
+import { pkgMap, useCatalogStore } from './catalog';
+import { snackbar } from './snackbar';
+
+const isOffline = (e: unknown) => e instanceof ApiError && (e.kind === 'network' || e.kind === 'timeout' || (e.kind === 'server' && e.status >= 502));
+
+type Cached = { records: PackageRecord[]; months: MonthSummary[]; at: number };
+
+type S = {
+  records: PackageRecord[];
+  months: MonthSummary[];
+  loaded: boolean;
+  loading: boolean;
+  error: ApiError | null;
+  offline: boolean;
+  syncedAt: number | null;
+  pendingOps: OutboxOp[];
+  syncing: boolean;
+  /** Incrementa quando os dados mudam (os ecrãs de consumo/insights recarregam). */
+  version: number;
+  hydrate: () => Promise<void>;
+  refresh: () => Promise<void>;
+  /** `key`: chave de idempotência estável (ex.: SMS) — repetir nunca duplica. */
+  register: (b: { packageId: string; activatedAt: number; mode: RegisterMode; source: RecordSource }, key?: string) => Promise<{ id: string; queued: boolean; replaced: string[] }>;
+  remove: (id: string) => Promise<{ queued: boolean }>;
+  addReading: (id: string, remainingGb: number, source: 'ussd' | 'sms' | 'manual') => Promise<{ queued: boolean }>;
+  flush: () => Promise<void>;
+  syncUsage: () => Promise<number>;
+  reset: () => void;
+};
+
+const empty = { records: [], months: [], loaded: false, loading: false, error: null, offline: false, syncedAt: null, pendingOps: [], syncing: false, version: 0 };
+
+export const useDataStore = create<S>()((set, get) => {
+  const bump = () => set((s) => ({ version: s.version + 1 }));
+  const loadOps = async () => set({ pendingOps: await outboxStorage.load() });
+  outbox.subscribe(() => void loadOps());
+
+  return {
+    ...empty,
+    hydrate: async () => {
+      const c = await readJson<Cached>('ds.records.v1');
+      if (c && !get().loaded) set({ records: c.records, months: c.months, syncedAt: c.at, loaded: true });
+      await loadOps();
+    },
+    refresh: async () => {
+      if (get().loading) return;
+      set({ loading: true, error: null });
+      try {
+        const r = await api.records.list('all');
+        const at = Date.now();
+        set({ records: r.records, months: r.months, loaded: true, offline: false, syncedAt: at });
+        await writeJson('ds.records.v1', { records: r.records, months: r.months, at } satisfies Cached);
+        bump();
+      } catch (e) {
+        const err = e instanceof ApiError ? e : new ApiError(0, 'UNEXPECTED', 'Algo correu mal.');
+        set({ error: err, offline: isOffline(e) });
+      } finally {
+        set({ loading: false });
+      }
+    },
+    register: async (b, idemKey) => {
+      const key = idemKey ?? uid();
+      try {
+        const r = await api.records.create(b, key);
+        await get().refresh();
+        return { id: r.record.id, queued: false, replaced: r.replaced };
+      } catch (e) {
+        if (!isOffline(e)) throw e;
+        const tempId = 'tmp-' + key;
+        await outbox.enqueue({ id: key, at: Date.now(), type: 'createRecord', tempId, body: b });
+        set({ offline: true });
+        bump();
+        return { id: tempId, queued: true, replaced: [] };
+      }
+    },
+    remove: async (id) => {
+      if (id.startsWith('tmp-')) {
+        await outbox.enqueue({ id: uid(), at: Date.now(), type: 'deleteRecord', recordId: id });
+        bump();
+        return { queued: true };
+      }
+      try {
+        await api.records.remove(id);
+        await get().refresh();
+        return { queued: false };
+      } catch (e) {
+        if (!isOffline(e)) throw e;
+        await outbox.enqueue({ id: uid(), at: Date.now(), type: 'deleteRecord', recordId: id });
+        set({ offline: true });
+        bump();
+        return { queued: true };
+      }
+    },
+    addReading: async (id, remainingGb, source) => {
+      try {
+        if (id.startsWith('tmp-')) throw new ApiError(0, 'NETWORK', 'pendente');
+        await api.records.reading(id, remainingGb, source);
+        await get().refresh();
+        return { queued: false };
+      } catch (e) {
+        if (!isOffline(e)) throw e;
+        await outbox.enqueue({ id: uid(), at: Date.now(), type: 'reading', recordId: id, remainingGb, source });
+        bump();
+        return { queued: true };
+      }
+    },
+    flush: async () => {
+      if (get().syncing || !(await outbox.size())) return;
+      set({ syncing: true });
+      try {
+        const r = await outbox.flush();
+        for (const f of r.failed) snackbar(`Não foi possível sincronizar: ${f.error.message}`);
+        if (r.sent > 0) {
+          snackbar(r.sent === 1 ? '1 alteração sincronizada' : `${r.sent} alterações sincronizadas`);
+          await get().refresh();
+        }
+        if (r.remaining) set({ offline: true });
+      } finally {
+        set({ syncing: false });
+      }
+    },
+    syncUsage: async () => {
+      if (!usageSource || !(await hasUsageAccess())) return 0;
+      try {
+        const r = await syncUsage(api, usageSource, usageCursor);
+        if (r.sent) {
+          await get().refresh();
+        }
+        return r.sent;
+      } catch {
+        return 0;
+      }
+    },
+    reset: () => set({ ...empty }),
+  };
+});
+
+/** Registos visíveis: servidor + criados sem rede − apagados sem rede. */
+export function useVisibleRecords(): PackageRecord[] {
+  const records = useDataStore((s) => s.records);
+  const ops = useDataStore((s) => s.pendingOps);
+  const catalog = useCatalogStore((s) => s.catalog);
+  return useMemo(() => {
+    const deleted = new Set(ops.flatMap((o) => (o.type === 'deleteRecord' ? [o.recordId] : [])));
+    const created = catalog
+      ? ops.flatMap((o) => {
+          if (o.type !== 'createRecord') return [];
+          const p = pkgMap(catalog).get(o.body.packageId);
+          return p ? [optimisticRecord(o.tempId, o.body.packageId, o.body.activatedAt, p, o.body.source)] : [];
+        })
+      : [];
+    return [...created, ...records.filter((r) => !deleted.has(r.id))].sort((a, b) => b.activatedAt - a.activatedAt);
+  }, [records, ops, catalog]);
+}
+
+/** Mesmas regras do servidor (GET /v1/records?status=…). */
+export function matchesFilter(f: HistoryFilter, r: PackageRecord): boolean {
+  if (f === 'all') return true;
+  if (f === 'active') return r.status === 'active' || r.status === 'scheduled';
+  if (f === 'expired') return r.status === 'expired' || r.status === 'replaced';
+  return r.lostGb > 0.1;
+}
+
+/** Pacote ativo mais antigo (é o que a operadora gasta primeiro). */
+export function activeOf(records: PackageRecord[]): PackageRecord | null {
+  return records.filter((r) => r.status === 'active').sort((a, b) => a.activatedAt - b.activatedAt)[0] ?? null;
+}

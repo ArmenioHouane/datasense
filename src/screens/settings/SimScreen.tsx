@@ -1,0 +1,76 @@
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Button, Card, ExpressiveShape, Icon, IconButton, LeadingIcon, ListGroup, ListItem, Radio, Scaffold, SectionHeader, Switch, Tag, Text } from '@/components';
+import type { OperatorId } from '@/api/types';
+import { ago } from '@/domain/format';
+import { getSimCards, HAS_NATIVE } from '@/native/device';
+import type { DetectedSim } from '@/native/operator';
+import { sellablePackages, useCatalogStore } from '@/store/catalog';
+import { useSessionStore } from '@/store/session';
+import { snackbar } from '@/store/snackbar';
+import type { RootScreenProps } from '@/navigation/types';
+
+const COLORS: Record<OperatorId, string> = { vodacom: '#E60000', movitel: '#F7A600', tmcel: '#0072BC' };
+
+export function SimScreen(_: RootScreenProps<'SettingsSim'>) {
+  const settings = useSessionStore((s) => s.settings)!;
+  const user = useSessionStore((s) => s.user)!;
+  const update = useSessionStore((s) => s.updateSettings);
+  const updateProfile = useSessionStore((s) => s.updateProfile);
+  const { catalog, loading, updatedAt, load } = useCatalogStore();
+  const [sims, setSims] = useState<DetectedSim[] | null>(null);
+  useEffect(() => void getSimCards().then(setSims), []);
+
+  const chooseOperator = async (op: OperatorId, slot?: number) => {
+    try {
+      if (op !== user.operator) await updateProfile({ operator: op });
+      if (slot && slot !== settings.simSlot) await update({ simSlot: slot as 1 | 2 });
+      snackbar(`Operadora: ${catalog?.operators.find((o) => o.id === op)?.name ?? op}`);
+    } catch (e) {
+      snackbar(e instanceof Error ? e.message : 'Não foi possível guardar');
+    }
+  };
+  const refreshCatalog = async () => {
+    const r = await load(true);
+    snackbar(r ? (r.changed ? 'Catálogo atualizado' : 'Catálogo já está atualizado') : 'Sem ligação: a usar o catálogo guardado');
+  };
+  const counts = (op: OperatorId) => sellablePackages(catalog, op).length;
+
+  return (
+    <Scaffold back title="Operadora e SIM">
+      <SectionHeader title={sims && sims.length ? 'Cartão SIM a medir' : 'Operadora principal'} />
+      <ListGroup>
+        {sims && sims.length
+          ? sims.map((s) => (
+              <ListItem key={s.subscriptionId} testID={`sim-${s.slot}`} selected={settings.simSlot === s.slot} chevron={false} onPress={() => s.operator && void chooseOperator(s.operator, s.slot)} leading={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}><Radio selected={settings.simSlot === s.slot} /><LeadingIcon name="sim" filled tone="secondary" /></View>} title={`SIM ${s.slot} · ${s.carrierName ?? 'Desconhecida'}`} subtitle={<Text variant="bodySmall" color="onSurfaceVariant">{s.operator ? 'Operadora reconhecida' : 'Operadora não suportada'}</Text>} />
+            ))
+          : (['vodacom', 'movitel', 'tmcel'] as OperatorId[]).map((op) => (
+              <ListItem key={op} testID={`opsel-${op}`} selected={user.operator === op} chevron={false} onPress={() => void chooseOperator(op)} leading={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}><Radio selected={user.operator === op} /><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS[op] + '22', alignItems: 'center', justifyContent: 'center' }}><Icon name="sim" filled color={COLORS[op]} size={22} /></View></View>} title={catalog?.operators.find((o) => o.id === op)?.name ?? op} />
+            ))}
+        {HAS_NATIVE ? <ListItem leading={<LeadingIcon name="phone" />} title="Medir os dois SIM" subtitle="Separa consumo e pacotes por cartão" trailing={<Switch value={settings.dualSim} onValueChange={(v) => void update({ dualSim: v })} accessibilityLabel="Medir os dois SIM" />} /> : null}
+      </ListGroup>
+      {!HAS_NATIVE ? <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginHorizontal: 16, marginTop: -8, marginBottom: 8 }}>A deteção do cartão SIM existe na app Android.</Text> : null}
+      <SectionHeader title="Catálogo de pacotes" />
+      <Card>
+        <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+          <ExpressiveShape shape="cookie9" size={48} color="successContainer"><Icon name="cloudDone" color="onSuccessContainer" /></ExpressiveShape>
+          <View style={{ flex: 1 }}>
+            <Text variant="titleMedium">{catalog ? `${catalog.packages.filter((p) => !p.retired).length} pacotes · ${catalog.operators.length} operadoras` : 'A carregar…'}</Text>
+            <Text testID="cat-updated" variant="bodySmall" color="onSurfaceVariant">{catalog ? `Versão ${catalog.version}${updatedAt ? ` · verificado ${ago(updatedAt)}` : ' · em cache'}` : ''}</Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+          {catalog?.operators.map((o) => <Tag key={o.id} label={`${o.name} ${counts(o.id)}${o.official ? ' · oficial' : ' · por validar'}`} tone={o.official ? 'success' : 'warning'} />)}
+        </View>
+        <Button testID="cat-up" label={loading ? 'A verificar…' : 'Verificar atualizações'} icon="refresh" variant="tonal" fullWidth loading={loading} style={{ marginTop: 16 }} onPress={() => void refreshCatalog()} />
+      </Card>
+      <SectionHeader title="Códigos USSD" />
+      <ListGroup>
+        {(catalog?.operators ?? []).map((o) => (
+          <ListItem key={o.id} leading={<LeadingIcon name="dialpad" />} title={o.name} subtitle="Consultar saldo e ativar pacotes" trailing={<View style={{ flexDirection: 'row', alignItems: 'center' }}><Text variant="titleMedium" style={{ fontFamily: 'monospace' }}>{o.ussd}</Text><IconButton icon="copy" size={40} accessibilityLabel={`Copiar ${o.ussd}`} onPress={async () => { await Clipboard.setStringAsync(o.ussd); snackbar(`Copiado: ${o.ussd}`); }} /></View>} />
+        ))}
+      </ListGroup>
+    </Scaffold>
+  );
+}

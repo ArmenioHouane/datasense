@@ -1,0 +1,56 @@
+# Verificações em cada push/PR: tipos, lint, testes do servidor, do cliente, da lógica e da app
+# (a app é testada contra o servidor real, arrancado pelo Jest).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tipos, lint e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 24: o servidor usa node:sqlite e TypeScript nativo (≥ 22.18).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Instalar dependências
+        run: |
+          npm ci
+          npm --prefix server ci
+
+      - name: TypeScript (app e servidor)
+        run: npm run -s typecheck
+
+      - name: ESLint
+        run: npm run -s lint
+
+      - name: Testes do servidor
+        run: npm run -s test:server
+
+      - name: Testes do cliente contra o servidor
+        run: npm run -s test:client
+
+      - name: Testes de lógica
+        run: npm run -s test:logic
+
+      - name: Testes da app com o servidor real
+        run: npm run -s test:ui
+
+      - name: Bundle Android (Metro/Hermes)
+        run: npx expo export --platform android --output-dir dist

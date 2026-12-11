@@ -1,0 +1,84 @@
+# APK de teste instalável (Expo Orbit, emulador ou telemóvel).
+# Executar em Actions › Android APK › Run workflow, ou automaticamente em cada tag v*.
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'URL da API embutido no APK (pode ser mudado na app em “Alterar servidor”)'
+        required: false
+        default: ''
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  apk:
+    name: Build APK (release, teste)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Prioridade: input manual › variável do repositório (Settings › Variables) › emulador.
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8080' }}
+      EXPO_PUBLIC_SERVER_SWITCH: '1'
+      DS_ALLOW_HTTP: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar o projeto Android (expo prebuild)
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Confirmar o módulo nativo e o manifesto
+        run: |
+          npx expo-modules-autolinking resolve --platform android --json | grep -q 'mz.datasense.nativemodule.DataSenseNativeModule'
+          grep -q 'usesCleartextTraffic="true"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android.intent.action.SEND' android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.READ_SMS' android/app/src/main/AndroidManifest.xml
+
+      # arm64-v8a (maioria dos telemóveis), armeabi-v7a (Android Go / gama de entrada), x86_64 (emulador).
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+
+      - name: Nome do ficheiro
+        id: name
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          cp android/app/build/outputs/apk/release/app-release.apk "datasense-${SHA}.apk"
+          echo "file=datasense-${SHA}.apk" >> "$GITHUB_OUTPUT"
+          echo "### APK pronto" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Ficheiro: \`datasense-${SHA}.apk\` (Artifacts, em baixo)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API embutida: \`${EXPO_PUBLIC_API_URL}\` (alterável na app)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Instalar: arrastar o APK para o Expo Orbit, ou \`adb install\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: datasense-apk
+          path: ${{ steps.name.outputs.file }}
+          retention-days: 30
+          if-no-files-found: error

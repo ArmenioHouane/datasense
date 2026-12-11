@@ -1,0 +1,75 @@
+{
+  "name": "datasense",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "web": "expo start --web",
+    "server": "npm --prefix server start",
+    "typecheck": "tsc --noEmit && npm --prefix server run -s typecheck",
+    "lint": "eslint .",
+    "test:server": "npm --prefix server test",
+    "test:client": "node --test --test-concurrency=1 tests-integration/*.test.ts",
+    "test:ui": "EXPO_PUBLIC_API_URL=http://127.0.0.1:8790 jest --runInBand",
+    "test": "npm run -s test:server && npm run -s test:client && npm run -s test:logic && npm run -s test:ui",
+    "validate": "npm run -s typecheck && npm run -s lint && npm test && expo export --platform android --output-dir dist",
+    "test:logic": "tsc -p tsconfig.test.json && TZ=Africa/Maputo node --test .test-build/src/__tests__/logic.test.js .test-build/src/__tests__/sms.test.js",
+    "ios": "expo run:ios"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~6.1.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-navigation/bottom-tabs": "^7.4.0",
+    "@react-navigation/native": "^7.1.8",
+    "@react-navigation/native-stack": "^7.3.16",
+    "expo": "~54.0.0",
+    "expo-clipboard": "~8.0.8",
+    "expo-notifications": "~0.32.17",
+    "expo-secure-store": "~15.0.7",
+    "expo-status-bar": "~3.0.9",
+    "expo-system-ui": "~6.0.9",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-safe-area-context": "~5.6.0",
+    "react-native-screens": "~4.16.0",
+    "react-native-svg": "15.12.1",
+    "react-native-web": "~0.21.0",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^13",
+    "@types/jest": "^29",
+    "@types/node": "^22",
+    "@types/react": "~19.1.10",
+    "eslint": "^9",
+    "eslint-config-expo": "~10.0.0",
+    "jest": "^29",
+    "jest-expo": "~54.0.18",
+    "react-test-renderer": "19.1.0",
+    "typescript": "~5.9.2"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFiles": [
+      "./jest/setup.js"
+    ],
+    "globalSetup": "./jest/globalSetup.js",
+    "globalTeardown": "./jest/globalTeardown.js",
+    "testTimeout": 30000,
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    },
+    "testMatch": [
+      "<rootDir>/src/**/__tests__/**/*.test.tsx"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|react-navigation|@react-navigation/.*|react-native-svg|zustand))"
+    ],
+    "setupFilesAfterEnv": [
+      "./jest/afterEnv.js"
+    ]
+  }
+}

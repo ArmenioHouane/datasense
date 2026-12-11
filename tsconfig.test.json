@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "target": "ES2022", "module": "commonjs", "moduleResolution": "node", "strict": true, "esModuleInterop": true, "skipLibCheck": true, "outDir": ".test-build", "rootDir": ".", "baseUrl": ".", "paths": { "@/*": ["src/*"] }, "types": ["node"], "resolveJsonModule": true },
+  "include": ["src/__tests__/logic.test.ts", "src/__tests__/sms.test.ts"]
+}

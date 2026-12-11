@@ -1,0 +1,54 @@
+import type { Client } from './client.ts';
+import type {
+  Answer, AppsUsage, Catalog, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, RecordSource, RegisterMode, Session, Settings, Tokens, UsageBucket, User,
+} from './types.ts';
+
+/** Todas as chamadas da app, tipadas. */
+export function endpoints(c: Client) {
+  const { request } = c;
+  return {
+    auth: {
+      register: (b: { name: string; phone: string; password: string; operator: OperatorId; email?: string; device?: string }) =>
+        request<{ user: User; tokens: Tokens }>('/v1/auth/register', { method: 'POST', body: b, auth: false }),
+      login: (b: { phone: string; password: string; device?: string }) => request<{ user: User; tokens: Tokens }>('/v1/auth/login', { method: 'POST', body: b, auth: false }),
+      logout: () => request<void>('/v1/auth/logout', { method: 'POST' }),
+    },
+    me: {
+      get: () => request<{ user: User; settings: Settings }>('/v1/me'),
+      update: (b: { name?: string; email?: string | null; operator?: OperatorId }) => request<{ user: User }>('/v1/me', { method: 'PATCH', body: b }),
+      settings: (b: Partial<Omit<Settings, 'alerts'>> & { alerts?: Partial<Settings['alerts']> }) => request<{ settings: Settings }>('/v1/me/settings', { method: 'PUT', body: b }),
+      changePassword: (currentPassword: string, newPassword: string) => request<void>('/v1/me/password', { method: 'POST', body: { currentPassword, newPassword } }),
+      sessions: () => request<{ sessions: Session[] }>('/v1/me/sessions'),
+      revokeSession: (id: string) => request<void>(`/v1/me/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      deleteData: () => request<void>('/v1/me/data', { method: 'DELETE' }),
+      deleteAccount: (password: string) => request<void>('/v1/me', { method: 'DELETE', body: { password } }),
+      exportCsv: () => request<string>('/v1/me/export.csv', { raw: true }),
+      feedback: (kind: 'idea' | 'bug' | 'prices' | 'other', message: string, appVersion: string) => request<{ ok: true }>('/v1/feedback', { method: 'POST', body: { kind, message, appVersion } }),
+    },
+    catalog: (etag?: string) => request<Catalog | undefined>('/v1/catalog', { auth: false, headers: etag ? { 'if-none-match': etag } : {} }),
+    records: {
+      list: (status: HistoryFilter = 'all') => request<RecordList>('/v1/records', { query: { status } }),
+      get: (id: string) => request<{ record: PackageRecord }>(`/v1/records/${encodeURIComponent(id)}`),
+      check: (packageId: string, activatedAt: number) => request<{ conflict: PackageRecord | null; expiresAt: number | null }>('/v1/records/check', { method: 'POST', body: { packageId, activatedAt } }),
+      create: (b: { packageId: string; activatedAt: number; mode: RegisterMode; source: RecordSource }, idempotencyKey: string) =>
+        request<{ record: PackageRecord; replaced: string[]; idempotent?: boolean }>('/v1/records', { method: 'POST', body: b, idempotencyKey }),
+      update: (id: string, activatedAt: number) => request<{ record: PackageRecord }>(`/v1/records/${encodeURIComponent(id)}`, { method: 'PATCH', body: { activatedAt } }),
+      remove: (id: string) => request<void>(`/v1/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      reading: (id: string, remainingGb: number, source: 'ussd' | 'sms' | 'manual') => request<{ record: PackageRecord }>(`/v1/records/${encodeURIComponent(id)}/readings`, { method: 'POST', body: { remainingGb, source } }),
+      reconciliation: (id: string) => request<Reconciliation>(`/v1/records/${encodeURIComponent(id)}/reconciliation`),
+    },
+    usage: {
+      upload: (buckets: UsageBucket[]) => request<{ accepted: number; lastHour: number | null }>('/v1/usage', { method: 'POST', body: { buckets }, idempotencyKey: `usage-${buckets[0]?.hour ?? 0}-${buckets.length}` }),
+      apps: (from: number, to: number) => request<AppsUsage>('/v1/usage/apps', { query: { from, to } }),
+      heatmap: (from: number, to: number, opts: { packageName?: string; background?: boolean } = {}) =>
+        request<Heatmap>('/v1/usage/heatmap', { query: { from, to, package: opts.packageName, mode: opts.background ? 'background' : undefined } }),
+    },
+    insights: {
+      list: () => request<{ insights: Insight[] }>('/v1/insights'),
+      ideal: (operator?: OperatorId) => request<{ need: Need | null; options: PlanOption[] }>('/v1/insights/ideal', { query: { operator } }),
+      ask: (question: string) => request<Answer>('/v1/ask', { method: 'POST', body: { question } }),
+    },
+  };
+}
+
+export type Api = ReturnType<typeof endpoints>;
