@@ -178,6 +178,56 @@ test('consumo: envio idempotente, por app, mapa de horas no fuso do utilizador, 
   }
 });
 
+test('consumo Wi‑Fi separado do SIM: não gasta o pacote; filtros por rede e SIM; resumo', async () => {
+  const api = await start();
+  try {
+    const { token } = await register(api);
+    const now = api.clock.t;
+    const hour0 = Math.floor(now / H) * H;
+    const rec = await api.call('POST', '/v1/records', { token, body: { packageId: 'v-semanal200', activatedAt: now - 3 * D } });
+    const MB = 1024 * 1024;
+    const buckets = [
+      { hour: hour0 - H, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 10 * MB, bgBytes: 2 * MB, net: 'mobile', sim: 1 },
+      { hour: hour0 - H, packageName: 'com.google.android.youtube', label: 'YouTube', fgBytes: 900 * MB, bgBytes: 0, net: 'wifi' },
+      { hour: hour0 - 2 * H, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 6 * MB, bgBytes: 0, net: 'mobile', sim: 2 },
+    ];
+    assert.equal((await api.call('POST', '/v1/usage', { token, body: { buckets } })).body.accepted, 3);
+    assert.equal((await api.call('POST', '/v1/usage', { token, body: { buckets: [{ ...buckets[0], net: 'satelite' }] } })).status, 400);
+    assert.equal((await api.call('POST', '/v1/usage', { token, body: { buckets: [{ ...buckets[0], sim: 9 }] } })).status, 400);
+
+    const q = `from=${now - 7 * D}&to=${now}`;
+    const mobile = await api.call('GET', `/v1/usage/apps?${q}`, { token });
+    assert.equal(mobile.body.net, 'mobile');
+    assert.deepEqual(mobile.body.apps.map((a: { packageName: string }) => a.packageName), ['com.whatsapp'], 'o Wi‑Fi não aparece no consumo do SIM');
+    assert.ok(Math.abs(mobile.body.totalGb - 18 / 1024) < 1e-4);
+    const wifi = await api.call('GET', `/v1/usage/apps?${q}&net=wifi`, { token });
+    assert.equal(wifi.body.apps[0].label, 'YouTube');
+    assert.ok(Math.abs(wifi.body.totalGb - 900 / 1024) < 1e-4);
+    const all = await api.call('GET', `/v1/usage/apps?${q}&net=all`, { token });
+    assert.equal(all.body.apps.length, 2);
+    const sim2 = await api.call('GET', `/v1/usage/apps?${q}&sim=2`, { token });
+    assert.ok(Math.abs(sim2.body.totalGb - 6 / 1024) < 1e-4);
+    assert.equal((await api.call('GET', `/v1/usage/apps?${q}&net=xx`, { token })).status, 400);
+
+    // o pacote só gasta o consumo móvel (18 MB), nunca os 900 MB de Wi‑Fi
+    const r = await api.call('GET', `/v1/records/${rec.body.record.id}`, { token });
+    assert.ok(Math.abs(r.body.record.usedGb - 18 / 1024) < 1e-3, `usedGb ${r.body.record.usedGb}`);
+
+    const ov = await api.call('GET', `/v1/usage/overview?${q}`, { token });
+    assert.ok(Math.abs(ov.body.mobile.gb - 18 / 1024) < 1e-4);
+    assert.ok(Math.abs(ov.body.wifi.gb - 900 / 1024) < 1e-4);
+    assert.equal(ov.body.mobile.lastHour, hour0 - H);
+    assert.deepEqual(ov.body.sims.map((x: { sim: number }) => x.sim), [1, 2]);
+
+    // reenviar a mesma hora com outro SIM substitui (não duplica)
+    await api.call('POST', '/v1/usage', { token, body: { buckets: [{ ...buckets[0], sim: 2 }] } });
+    const ov2 = await api.call('GET', `/v1/usage/overview?${q}`, { token });
+    assert.ok(Math.abs(ov2.body.mobile.gb - 18 / 1024) < 1e-4);
+  } finally {
+    await api.close();
+  }
+});
+
 test('insights, pacote ideal e perguntar usam os dados reais', async () => {
   const api = await start();
   try {

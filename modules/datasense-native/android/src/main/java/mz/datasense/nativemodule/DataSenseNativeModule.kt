@@ -38,6 +38,34 @@ class DataSenseNativeModule : Module() {
       HourlyByApp(context).query(from.toLong(), to.toLong())
     }
 
+    /** Totais do aparelho (SIM e Wi‑Fi) no período, como nas Definições do Android. */
+    AsyncFunction("getDeviceTotals") { from: Double, to: Double ->
+      requireUsageAccess()
+      HourlyByApp(context).deviceTotals(from.toLong(), to.toLong())
+    }
+
+    /** Guarda um ficheiro (base64) em Transferências; devolve o URI. */
+    AsyncFunction("saveFile") { name: String, mime: String, base64: String ->
+      try {
+        FileExport(context).save(name, mime, base64)
+      } catch (e: UnsupportedOperationException) {
+        throw CodedException("ERR_UNSUPPORTED", e.message, e)
+      }
+    }
+
+    Function("shareFile") { uri: String, mime: String, title: String ->
+      FileExport(context).share(uri, mime, title)
+    }
+
+    Function("openFile") { uri: String, mime: String ->
+      try {
+        FileExport(context).open(uri, mime)
+        true
+      } catch (e: android.content.ActivityNotFoundException) {
+        false
+      }
+    }
+
     AsyncFunction("readSms") { since: Double, limit: Int ->
       try {
         SmsInbox(context).read(since.toLong(), limit)
@@ -69,6 +97,27 @@ class DataSenseNativeModule : Module() {
       } catch (e: Exception) {
         promise.reject("ERR_USSD", e.message, e)
       }
+    }
+
+    /** USSD dentro da app (serviço de acessibilidade): estado, ativação e sessão com respostas. */
+    Function("isUssdServiceEnabled") {
+      UssdBridge.isEnabled(context)
+    }
+
+    Function("openAccessibilitySettings") {
+      UssdBridge.openSettings(context)
+    }
+
+    AsyncFunction("ussdSessionStart") { code: String, subscriptionId: Int?, promise: Promise ->
+      UssdBridge.start(context, code, subscriptionId, promise)
+    }
+
+    AsyncFunction("ussdSessionReply") { text: String, promise: Promise ->
+      UssdBridge.reply(text, promise)
+    }
+
+    Function("ussdSessionEnd") {
+      UssdBridge.end()
     }
 
     Function("getInitialSharedText") {

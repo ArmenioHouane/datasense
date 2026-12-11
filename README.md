@@ -36,8 +36,9 @@ hora, concilia com o saldo da operadora e recomenda o pacote ideal.
 |---|---|
 | **Conta e sincronização** | Registo e login, sessão segura (`expo-secure-store`), fila de operações sem rede enviada ao voltar a ligação |
 | **Pacotes** | Catálogo oficial Vodacom e Tmcel, registo com hora de ativação, estado e validade em tempo real |
-| **Consumo real** | Consumo de dados móveis por app e por hora (`NetworkStatsManager`), mapa de horas 7×24 |
-| **Operadora e saldo** | Deteção da operadora pelo SIM (MCC/MNC), consulta de saldo por USSD |
+| **Consumo real** | Consumo por app e por hora (`NetworkStatsManager`), **dados móveis e Wi‑Fi separados** (só os móveis gastam o pacote), conciliação com o total do Android, mapa de horas 7×24 com 🔥 pico e chama verde de poupança |
+| **Operadora e saldo** | Operadora e **número do SIM** detetados no registo (SIM 1, SIM 2 ou outro número), saldo por USSD **dentro da app** (serviço de acessibilidade) ou pelo marcador, volumes em GB/MB/KB/bytes |
+| **Exportar** | Ficheiro **Excel (.xlsx)** guardado em Transferências (pacotes + consumo móvel + Wi‑Fi dos últimos 30 dias) |
 | **SMS** | Leitura opcional das SMS da operadora para propor pacotes e saldos por registar; também por *Partilhar → DataSense* |
 | **Insights** | Conciliação consumo × saldo, recomendação do pacote ideal, “Perguntar” em linguagem natural |
 | **Alertas** | Notificações locais antes da expiração, renovação inteligente, resumo semanal, horas de silêncio |
@@ -133,6 +134,25 @@ debug) que se instala em qualquer emulador ou telemóvel.
 **Alternativa — EAS Build:** `npx eas-cli build -p android --profile preview` (usa `eas.json`).
 
 
+## Medição de consumo
+
+- **Fonte:** `NetworkStatsManager`. O Android entrega o consumo por app em blocos de 2 h e o total do aparelho em blocos de 1 h; o DataSense reparte cada bloco de 2 h pelas horas **proporcionalmente ao tráfego real do aparelho** nessa hora, em vez de 50/50.
+- **Móvel × Wi‑Fi:** cada medição leva `net` (`mobile`/`wifi`) e `sim` (posição do SIM de dados). A atribuição aos pacotes só usa `mobile`; os ecrãs de consumo têm o seletor *Dados móveis / Wi‑Fi*.
+- **Primeiro / segundo plano:** vem de `querySummary` (estados *default* e *foreground*), que o Android separa melhor do que `queryDetails`.
+- **Frescura:** a app sincroniza ao abrir o ecrã, ao voltar ao 1.º plano e de 2 em 2 minutos com a app aberta; o servidor substitui as horas reenviadas (não duplica).
+- **Conciliação:** o ecrã *Consumo* compara «Android contabilizou X · DataSense Y» (o valor de Definições › Rede e Internet). Pequenas diferenças vêm de blocos horários e de tráfego de sistema/hotspot.
+- **Dois SIM:** o Android 10+ só permite a apps normais medir o SIM de dados ativo (sem `READ_PRIVILEGED_PHONE_STATE`). Cada hora fica marcada com o SIM de dados desse momento; não é possível medir o SIM inativo.
+
+## USSD dentro da app
+
+Há três caminhos, do mais direto ao mais manual:
+
+1. **Resposta única** (`TelephonyManager.sendUssdRequest`, Android 8+) quando o código de saldo está definido em `src/native/ussd.ts`.
+2. **Sessão na app** (Android, opcional): ligar *Definições › Operadora e SIM › USSD dentro da app*, que abre as definições de acessibilidade do Android para ativar «DataSense · USSD». O serviço (`UssdAccessibilityService`) só lê a janela do telefone **durante uma consulta iniciada pelo utilizador**, mostra a resposta da operadora num painel da app, deixa responder aos menus (1, 2…) e oferece guardar o saldo encontrado. Não funciona no emulador (sem rede móvel) — testar num telemóvel com SIM.
+3. **Marcador** (`tel:`) e colar a resposta, como último recurso.
+
+> A Google Play restringe o uso de serviços de acessibilidade: ao publicar, é preciso justificar este uso na declaração de acessibilidade ou distribuir esta função fora da Play Store.
+
 ## Catálogo de pacotes e leitura de SMS
 
 **Catálogo** (`server/src/domain/catalog.ts`, versão `2026-12-11`), copiado das páginas oficiais:
@@ -192,7 +212,8 @@ colando a SMS ou com *Partilhar → DataSense*.
 
 | O quê | Onde | Notas |
 |---|---|---|
-| Códigos USSD de saldo | `src/native/ussd.ts › USSD.balance` | Confirmar com cada operadora um código de resposta única. Até lá, a app abre o marcador |
+| Códigos USSD de saldo | `src/native/ussd.ts › USSD.balance` | Confirmar com cada operadora um código de resposta única. Até lá, a app usa a sessão por acessibilidade ou o marcador |
+| Serviço de acessibilidade (USSD) | `modules/datasense-native/android/…/UssdAccessibilityService.kt` | A Play exige declaração de uso de acessibilidade; testar num telemóvel real |
 | Preços da Movitel | `server/src/domain/catalog.ts` | Validar com fonte oficial; mudar `CATALOG_VERSION` |
 | Assinatura | Android Studio / EAS | O APK de teste usa a chave de debug; para a Play Store é preciso uma keystore de release |
 | Permissões restritas | Consola Google Play | Justificar `PACKAGE_USAGE_STATS`, `CALL_PHONE` e pedir exceção para `READ_SMS` |

@@ -17,6 +17,8 @@ function paths(svg) {
 }
 const out = {}, bad = [];
 for (const [k, n] of Object.entries(M)) { const o = md['MdOutline' + n] || md['Md' + n], f = md['Md' + n]; if (!o || !f) { bad.push(n); continue; } const po = paths(inner(o)), pf = paths(inner(f)); if ([...po, ...pf].some((p) => p.startsWith('!'))) bad.push('shape:' + n); out[k] = { o: po, f: pf }; }
+// Ícone próprio (chama: pico de consumo / poupança), desenhado à mão.
+out.flame = { o: ['M12 2c.5 3.2 5.5 5.8 6 11.2A6 6 0 0 1 6 14c0-2.2 1-3.9 2.4-5.4.2 1.4.8 2.4 1.8 3C9.9 8.4 10.6 4.8 12 2z'], f: ['M12 2c.5 3.2 5.5 5.8 6 11.2A6 6 0 0 1 6 14c0-2.2 1-3.9 2.4-5.4.2 1.4.8 2.4 1.8 3C9.9 8.4 10.6 4.8 12 2z'] };
 const B = { tiktok: 'SiTiktok', youtube: 'SiYoutube', whatsapp: 'SiWhatsapp', instagram: 'SiInstagram', gmail: 'SiGmail', telegram: 'SiTelegram', google: 'SiGoogle', facebook: 'SiFacebook' };
 const br = {}; for (const [k, c] of Object.entries(B)) br[k] = paths(inner(si[c]));
 let ts = '/* Gerado por scripts/genicons.js — não editar. Material Icons (Apache 2.0) e Simple Icons (CC0). viewBox 0 0 24 24. */\n';

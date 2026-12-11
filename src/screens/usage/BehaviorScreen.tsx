@@ -47,6 +47,20 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
   const busiest = dayTotals.length ? dayTotals.indexOf(Math.max(...dayTotals)) : 0;
   const change = prevTotal > 0 ? Math.round((total / prevTotal - 1) * 100) : null;
   const todayRow = week === 0 ? HEAT_DAYS_DOW.indexOf(new Date().getDay()) : undefined;
+  const nowCell = week === 0 && todayRow != null ? { day: todayRow, hour: new Date().getHours() } : null;
+  // Chama verde: a hora em que mais poupaste face à semana anterior (queda ≥ 30%, base ≥ 20 MB).
+  let saving: { day: number; hour: number } | null = null;
+  let savedMb = 0;
+  if (cur && prev && week === 0) {
+    let bestDrop = 0;
+    for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) {
+      const before = prev.mb[d]![h]!;
+      const drop = before - cur.mb[d]![h]!;
+      if (before >= 20 && drop >= before * 0.3 && drop > bestDrop) { bestDrop = drop; saving = { day: d, hour: h }; }
+    }
+    savedMb = prevTotal > total ? prevTotal - total : 0;
+  }
+  const peakLabel = cur && cur.peak.mb > 0 ? `${HEAT_DAYS_LONG[cur.peak.day]!.slice(0, 3)} ${cur.peak.hour}h` : null;
   const stats: { icon: IconName; label: string; value: string; sub: string }[] = [
     { icon: 'schedule', label: 'Hora de pico', value: `${best}h – ${(best + 3) % 24}h`, sub: total ? `${Math.round((bestSum / total) * 100)}% do consumo` : '—' },
     { icon: 'moon', label: 'Madrugada', value: `${fmt(night)} MB`, sub: 'entre 0h e 6h' },
@@ -64,7 +78,7 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
             <Text variant="titleMedium">Mapa de horas</Text>
             <Text variant="bodySmall" color="onSurfaceVariant">MB por hora · 7 dias × 24 h</Text>
           </View>
-          <Tag label="Pico" icon="star" tone="tertiary" />
+          {peakLabel ? <Tag label={`Pico ${peakLabel}`} icon="flame" tone="warning" /> : null}
         </View>
         <ChipRow style={{ marginBottom: 14 }}>
           {modes.map((m) => (
@@ -79,10 +93,13 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
           <EmptyState testID="behavior-empty" icon="grid" title="Sem consumo neste período" body="O mapa enche-se à medida que o telemóvel envia as medições de cada hora." />
         ) : (
           <>
-            <Heatmap cells={cells} peak={cur!.peak.mb > 0 ? cur!.peak : null} todayRow={todayRow} selected={sel} onSelect={(day, hour) => setSel({ day, hour })} tooltip={detail ? `${fmt(detail.mb)} MB` : null} />
+            <Heatmap cells={cells} peak={cur!.peak.mb > 0 ? cur!.peak : null} saving={saving} nowCell={nowCell} todayRow={todayRow} selected={sel} onSelect={(day, hour) => setSel({ day, hour })} tooltip={detail ? `${fmt(detail.mb)} MB` : null} />
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
               <HeatLegend />
-              <Text variant="bodySmall" color="onSurfaceVariant">● pico</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}><Icon name="flame" size={14} color="#FF8A1F" filled /><Text variant="bodySmall" color="onSurfaceVariant">pico</Text></View>
+                {saving ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}><Icon name="flame" size={14} color="success" filled /><Text variant="bodySmall" color="onSurfaceVariant">poupança</Text></View> : null}
+              </View>
             </View>
             <View style={{ marginTop: 12, padding: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer, minHeight: 44 }} accessibilityLiveRegion="polite">
               {detail ? (
@@ -114,6 +131,14 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
               </Tile>
             ))}
           </Grid2>
+          {saving && savedMb > 0 ? (
+            <Card color="successContainer" testID="saving-card" style={{ flexDirection: 'row', gap: 12 }}>
+              <Icon name="flame" filled color="success" size={22} />
+              <Text variant="bodyMedium" color="onSuccessContainer" style={{ flex: 1 }}>
+                Poupaste {fmt(savedMb)} MB face à semana anterior. A maior descida foi {HEAT_DAYS_LONG[saving.day]!.toLowerCase()} às {saving.hour}h (chama verde no mapa).
+              </Text>
+            </Card>
+          ) : null}
           <Card color="tertiaryContainer" style={{ flexDirection: 'row', gap: 12 }}>
             <Icon name="spark" filled color="onTertiaryContainer" size={22} />
             <Text variant="bodyMedium" color="onTertiaryContainer" style={{ flex: 1 }}>

@@ -1,14 +1,23 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { DataSenseNativeEvents, NativeHourlyBucket, NativeSimCard, NativeSms } from './DataSenseNative.types';
+import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen } from './DataSenseNative.types';
 
 declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> {
   hasUsageAccess(): boolean;
   openUsageAccessSettings(): void;
   openAppSettings(packageName: string): boolean;
   getHourlyByApp(from: number, to: number): Promise<NativeHourlyBucket[]>;
+  getDeviceTotals(from: number, to: number): Promise<NativeDeviceTotals>;
   getSimCards(): Promise<NativeSimCard[]>;
   readSms(since: number, limit: number): Promise<NativeSms[]>;
   sendUssd(code: string, subscriptionId: number | null): Promise<string>;
+  isUssdServiceEnabled(): boolean;
+  openAccessibilitySettings(): void;
+  ussdSessionStart(code: string, subscriptionId: number | null): Promise<NativeUssdScreen>;
+  ussdSessionReply(text: string): Promise<NativeUssdScreen>;
+  ussdSessionEnd(): void;
+  saveFile(name: string, mime: string, base64: string): Promise<string>;
+  shareFile(uri: string, mime: string, title: string): void;
+  openFile(uri: string, mime: string): boolean;
   getInitialSharedText(): string | null;
 }
 

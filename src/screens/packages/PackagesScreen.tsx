@@ -1,8 +1,10 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Share, View } from 'react-native';
+import { View } from 'react-native';
+import { exportWorkbook } from '@/export/files';
+import { parseCsv, type Cell } from '@/export/xlsx';
 import { useFocusEffect } from '@react-navigation/native';
 import { ChipRow, EmptyState, Fab, FilterChip, Grid2, IconButton, LeadingIcon, LinearProgress, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, StatusBanner, Tag, Text, Tile } from '@/components';
-import type { HistoryFilter, PackageRecord } from '@/api/types';
+import type { AppsUsage, HistoryFilter, PackageRecord } from '@/api/types';
 import { fmt, relativeDay, shortDate, volumeLabel, DAY } from '@/domain/format';
 import { useGb } from '@/hooks';
 import { api } from '@/rn/api';
@@ -66,8 +68,12 @@ export function PackagesScreen({ navigation }: TabScreenProps<'Packages'>) {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const csv = await api.me.exportCsv();
-      await Share.share({ title: 'datasense-historico.csv', message: csv });
+      const now = Date.now();
+      const [csv, mobile, wifi] = await Promise.all([api.me.exportCsv(), api.usage.apps(now - 30 * DAY, now, { net: 'mobile' }), api.usage.apps(now - 30 * DAY, now, { net: 'wifi' })]);
+      const usageRows = (a: AppsUsage): Cell[][] => [['app', 'pacote_android', 'total_mb', 'em_uso_mb', 'segundo_plano_mb'], ...a.apps.map((x): Cell[] => [x.label, x.packageName, Math.round(x.gb * 1024 * 10) / 10, Math.round(x.fgGb * 1024 * 10) / 10, Math.round(x.bgGb * 1024 * 10) / 10])];
+      const day = new Date().toISOString().slice(0, 10);
+      const r = await exportWorkbook(`datasense-${day}.xlsx`, [{ name: 'Pacotes', rows: parseCsv(csv) }, { name: 'Dados móveis 30d', rows: usageRows(mobile) }, { name: 'Wi-Fi 30d', rows: usageRows(wifi) }], csv);
+      if (r.kind === 'file') snackbar(`Guardado em Transferências: ${r.name}`);
     } catch (e) {
       snackbar(e instanceof Error ? e.message : 'Não foi possível exportar');
     } finally {
@@ -77,7 +83,7 @@ export function PackagesScreen({ navigation }: TabScreenProps<'Packages'>) {
 
   return (
     <View style={{ flex: 1 }}>
-      <Scaffold title="Pacotes" bottomInset={96} onScrollY={(y) => setExtended(y < 80)} refreshing={data.loading && data.loaded} onRefresh={() => void data.refresh()} actions={<IconButton testID="export" icon="download" accessibilityLabel="Exportar CSV" disabled={exporting || !all.length} onPress={() => void exportCsv()} />}>
+      <Scaffold title="Pacotes" bottomInset={96} onScrollY={(y) => setExtended(y < 80)} refreshing={data.loading && data.loaded} onRefresh={() => void data.refresh()} actions={<IconButton testID="export" icon="download" accessibilityLabel="Exportar para Excel" disabled={exporting || !all.length} onPress={() => void exportCsv()} />}>
         <StatusBanner offline={data.offline} pending={data.pendingOps.length} syncing={data.syncing} />
         <ChipRow style={{ marginBottom: 16 }}>
           {FILTERS.map((f) => (

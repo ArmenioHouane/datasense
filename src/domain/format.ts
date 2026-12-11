@@ -14,6 +14,23 @@ export function fmt(n: number, decimals = 0): string {
   return (n < 0 && Number(fixed) !== 0 ? '−' : '') + grouped + (dec ? ',' + dec : '');
 }
 
+/**
+ * Lê um volume escrito pelo utilizador e devolve GB: «2,5», «2.5 GB», «800 MB», «512 KB»,
+ * «536870912 bytes». Sem unidade, assume GB. null se não for um valor válido.
+ */
+export function parseVolumeInput(text: string): number | null {
+  const m = text.trim().toLowerCase().match(/^(\d{1,3}(?:[ .\u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s*(gigabytes?|gbytes?|gbs?|gigas?|g|megabytes?|mbytes?|mbs?|megas?|m|kilobytes?|kbytes?|kbs?|k|bytes?|b)?$/);
+  if (!m) return null;
+  const unit = m[2] ?? 'gb';
+  const raw = m[1]!;
+  const grouped = /^\d{1,3}([ .\u00a0]\d{3})+$/.test(raw);
+  const small = /^[mkb]/.test(unit);
+  const n = grouped && (small || /[ \u00a0]/.test(raw)) ? Number(raw.replace(/[ .\u00a0]/g, '')) : Number(raw.replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return null;
+  const perUnit = /^g/.test(unit) ? 1 : /^m/.test(unit) ? 1 / 1024 : /^k/.test(unit) ? 1 / 1024 ** 2 : 1 / 1024 ** 3;
+  return n * perUnit;
+}
+
 export type UnitPrefs = { unit: 'auto' | 'mb'; decimals: 1 | 2 };
 const DEFAULT_UNITS: UnitPrefs = { unit: 'auto', decimals: 2 };
 

@@ -1,7 +1,13 @@
-/** Consumo móvel de uma app numa hora (formato de POST /v1/usage). */
-export type NativeHourlyBucket = { hour: number; packageName: string; label: string; fgBytes: number; bgBytes: number };
+/** Consumo de uma app numa hora (formato de POST /v1/usage). `net`: SIM ('mobile') ou Wi‑Fi; `sim`: ranhura do SIM de dados (0 = desconhecida). */
+export type NativeHourlyBucket = { hour: number; packageName: string; label: string; fgBytes: number; bgBytes: number; net: 'mobile' | 'wifi'; sim: number };
 
-export type NativeSimCard = { subscriptionId: number; slot: number; carrierName: string | null; displayName: string | null; mcc: string | null; mnc: string | null };
+/** Totais do aparelho no período, como nas Definições do Android. */
+export type NativeDeviceTotals = { mobileBytes: number; wifiBytes: number };
+
+export type NativeSimCard = { subscriptionId: number; slot: number; carrierName: string | null; displayName: string | null; mcc: string | null; mnc: string | null; number: string | null; isDataDefault: boolean };
+
+/** Ecrã USSD lido pelo serviço de acessibilidade. */
+export type NativeUssdScreen = { text: string; hasInput: boolean; buttons: string[] };
 
 export type DataSenseNativeEvents = { onSharedText(event: { text: string }): void };
 

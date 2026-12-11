@@ -15,7 +15,7 @@
     "test:ui": "EXPO_PUBLIC_API_URL=http://127.0.0.1:8790 jest --runInBand",
     "test": "npm run -s test:server && npm run -s test:client && npm run -s test:logic && npm run -s test:local && npm run -s test:ui",
     "validate": "npm run -s typecheck && npm run -s lint && npm test && expo export --platform android --output-dir dist",
-    "test:logic": "tsc -p tsconfig.test.json && TZ=Africa/Maputo node --test .test-build/src/__tests__/logic.test.js .test-build/src/__tests__/sms.test.js",
+    "test:logic": "tsc -p tsconfig.test.json && TZ=Africa/Maputo node --test .test-build/src/__tests__/logic.test.js .test-build/src/__tests__/sms.test.js .test-build/src/__tests__/export.test.js",
     "ios": "expo run:ios",
     "test:local": "node --import ./tests-integration/use-local-auth.mjs --test tests-integration/local.test.ts"
   },

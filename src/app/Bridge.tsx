@@ -46,9 +46,14 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
     const t = setInterval(() => {
       if (useDataStore.getState().pendingOps.length) void useDataStore.getState().flush();
     }, 30_000);
+    // O Android atualiza o consumo continuamente: com a app aberta, sincroniza de 2 em 2 minutos.
+    const u = setInterval(() => {
+      if (AppState.currentState === 'active') void useDataStore.getState().syncUsage();
+    }, 120_000);
     return () => {
       sub.remove();
       clearInterval(t);
+      clearInterval(u);
     };
   }, [status]);
 

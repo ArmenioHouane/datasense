@@ -21,8 +21,30 @@ function range(q: URLSearchParams, now: number, defDays: number) {
   return { from, to };
 }
 
-function usageRows(db: DB, userId: string, from: number, to: number): UsageRow[] {
-  return db.prepare('SELECT hour, package_name, label, fg_bytes, bg_bytes FROM usage_hourly WHERE user_id = ? AND hour >= ? AND hour < ?').all(userId, from, to) as UsageRow[];
+export const NETS = ['mobile', 'wifi'] as const;
+export type Net = (typeof NETS)[number];
+type NetFilter = Net | 'all';
+
+/** Consumo por hora. Por omissão só o móvel (SIM): é o único que gasta o pacote de dados. */
+function usageRows(db: DB, userId: string, from: number, to: number, net: NetFilter = 'mobile', sim?: number): UsageRow[] {
+  const where = ['user_id = ?', 'hour >= ?', 'hour < ?'];
+  const args: (string | number)[] = [userId, from, to];
+  if (net !== 'all') (where.push('net = ?'), args.push(net));
+  if (sim !== undefined) (where.push('sim = ?'), args.push(sim));
+  return db.prepare(`SELECT hour, package_name, label, fg_bytes, bg_bytes FROM usage_hourly WHERE ${where.join(' AND ')}`).all(...args) as UsageRow[];
+}
+
+function netParam(q: URLSearchParams): NetFilter {
+  const n = q.get('net') ?? 'mobile';
+  if (n !== 'mobile' && n !== 'wifi' && n !== 'all') throw badRequest('net inválido (mobile, wifi, all)');
+  return n;
+}
+
+function simParam(q: URLSearchParams): number | undefined {
+  if (!q.has('sim')) return undefined;
+  const n = Number(q.get('sim'));
+  if (!Number.isInteger(n) || n < 0 || n > 4) throw badRequest('sim inválido (0 a 4)');
+  return n;
 }
 
 export function dataRoutes(r: Router, db: DB, cfg: Config) {
@@ -44,7 +66,7 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
     const items = v.arr('buckets', 5000);
     v.done();
     const now = cfg.now();
-    const clean: [number, string, string, number, number][] = [];
+    const clean: [number, string, string, Net, number, number, number][] = [];
     items!.forEach((it, i) => {
       const b = new V(it);
       const hour = b.num('hour', { int: true });
@@ -52,6 +74,8 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
       const label = b.str('label', { max: 120 });
       const fg = b.num('fgBytes', { int: true, min: 0, max: 1e12 });
       const bg = b.num('bgBytes', { int: true, min: 0, max: 1e12 });
+      const net = b.oneOf('net', NETS, true) ?? 'mobile';
+      const sim = b.num('sim', { int: true, min: 0, max: 4, optional: true }) ?? 0;
       try {
         b.done();
       } catch (e) {
@@ -59,25 +83,29 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
       }
       if (hour! % HOUR !== 0) throw badRequest(`buckets[${i}]: hour tem de ser o início de uma hora (UTC)`);
       if (hour! > now || hour! < now - 400 * DAY) throw badRequest(`buckets[${i}]: hora fora do intervalo aceite`);
-      clean.push([hour!, pkg!, label!, fg!, bg!]);
+      clean.push([hour!, pkg!, label!, net, sim, fg!, bg!]);
     });
     tx(db, () => {
       // Idempotente: reenviar a mesma hora substitui o valor (o Android devolve totais por hora).
-      const st = db.prepare('INSERT INTO usage_hourly (user_id, hour, package_name, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id, hour, package_name) DO UPDATE SET label = excluded.label, fg_bytes = excluded.fg_bytes, bg_bytes = excluded.bg_bytes');
-      for (const row of clean) st.run(c.userId!, ...row);
+      const st = db.prepare(
+        'INSERT INTO usage_hourly (user_id, hour, package_name, label, net, sim, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id, hour, package_name, net) DO UPDATE SET label = excluded.label, sim = excluded.sim, fg_bytes = excluded.fg_bytes, bg_bytes = excluded.bg_bytes',
+      );
+      for (const [hour, pkg, label, net, sim, fg, bg] of clean) st.run(c.userId!, hour, pkg, label, net, sim, fg, bg);
     });
-    const last = db.prepare('SELECT MAX(hour) AS h FROM usage_hourly WHERE user_id = ?').get(c.userId!) as { h: number | null };
+    const last = db.prepare("SELECT MAX(hour) AS h FROM usage_hourly WHERE user_id = ? AND net = 'mobile'").get(c.userId!) as { h: number | null };
     return { body: { accepted: clean.length, lastHour: last.h } };
   });
 
   r.add('GET', '/v1/usage/apps', (c) => {
     const { from, to } = range(c.query, cfg.now(), 30);
-    const apps = appTotals(usageRows(db, c.userId!, from, to), from, to);
-    const prevApps = new Map(appTotals(usageRows(db, c.userId!, from - (to - from), from), from - (to - from), from).map((a) => [a.packageName, a.gb]));
+    const net = netParam(c.query);
+    const sim = simParam(c.query);
+    const apps = appTotals(usageRows(db, c.userId!, from, to, net, sim), from, to);
+    const prevApps = new Map(appTotals(usageRows(db, c.userId!, from - (to - from), from, net, sim), from - (to - from), from).map((a) => [a.packageName, a.gb]));
     const total = apps.reduce((s, a) => s + a.gb, 0);
     return {
       body: {
-        from, to,
+        from, to, net,
         totalGb: total,
         backgroundGb: apps.reduce((s, a) => s + a.bgGb, 0),
         apps: apps.map((a) => {
@@ -90,12 +118,31 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
     };
   });
 
+  /** Totais por rede e por SIM no período + última hora recebida (para conciliar com as Definições do Android). */
+  r.add('GET', '/v1/usage/overview', (c) => {
+    const { from, to } = range(c.query, cfg.now(), 30);
+    const GB = 1024 ** 3;
+    const row = (net: Net) => db.prepare('SELECT COALESCE(SUM(fg_bytes + bg_bytes), 0) AS b, COALESCE(SUM(bg_bytes), 0) AS bg, MAX(hour) AS last FROM usage_hourly WHERE user_id = ? AND net = ? AND hour >= ? AND hour < ?').get(c.userId!, net, from, to) as { b: number; bg: number; last: number | null };
+    const m = row('mobile');
+    const w = row('wifi');
+    const sims = db.prepare("SELECT sim, SUM(fg_bytes + bg_bytes) AS b FROM usage_hourly WHERE user_id = ? AND net = 'mobile' AND hour >= ? AND hour < ? GROUP BY sim ORDER BY sim").all(c.userId!, from, to) as { sim: number; b: number }[];
+    return {
+      body: {
+        from, to,
+        mobile: { gb: m.b / GB, backgroundGb: m.bg / GB, lastHour: m.last },
+        wifi: { gb: w.b / GB, backgroundGb: w.bg / GB, lastHour: w.last },
+        sims: sims.map((x) => ({ sim: x.sim, gb: x.b / GB })),
+      },
+    };
+  });
+
   r.add('GET', '/v1/usage/heatmap', (c) => {
     const { from, to } = range(c.query, cfg.now(), 7);
     const tz = readSettings(getUser(db, c.userId!).settings).timeZone;
     const pkg = c.query.get('package') ?? undefined;
     const bgOnly = c.query.get('mode') === 'background';
-    return { body: { from, to, timeZone: tz, ...heatmap(usageRows(db, c.userId!, from, to), from, to, tz, pkg, bgOnly) } };
+    const net = netParam(c.query);
+    return { body: { from, to, net, timeZone: tz, ...heatmap(usageRows(db, c.userId!, from, to, net, simParam(c.query)), from, to, tz, pkg, bgOnly) } };
   });
 
   /* ---------- Insights, pacote ideal, perguntar ---------- */

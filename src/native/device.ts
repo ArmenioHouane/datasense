@@ -31,6 +31,13 @@ export async function requestNotifications(): Promise<boolean> {
   return request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
 }
 export const requestPhoneState = () => request(PermissionsAndroid.PERMISSIONS.READ_PHONE_STATE);
+/** Operadora (READ_PHONE_STATE) e número do SIM (READ_PHONE_NUMBERS); o estado do telefone chega para a operadora. */
+async function requestSimAccess(): Promise<boolean> {
+  if (!(await requestPhoneState())) return false;
+  // O número do SIM é opcional: se for recusado, a operadora continua a ser detetada.
+  await request(PermissionsAndroid.PERMISSIONS.READ_PHONE_NUMBERS).catch(() => false);
+  return true;
+}
 const requestCallPhone = () => request(PermissionsAndroid.PERMISSIONS.CALL_PHONE);
 
 export async function openExactAlarmSettings() {
@@ -52,7 +59,7 @@ export async function dialUssd(code: string) {
 
 /** Cartões SIM com operadora detetada; [] sem módulo ou sem permissão. */
 export async function getSimCards(): Promise<DetectedSim[]> {
-  if (!DataSenseNative || !(await requestPhoneState())) return [];
+  if (!DataSenseNative || !(await requestSimAccess())) return [];
   try {
     return detectOperators(await DataSenseNative.getSimCards());
   } catch {
@@ -84,8 +91,50 @@ export async function checkBalanceByUssd(op: OperatorId, subscriptionId: number 
   }
 }
 
+/* ---------------- USSD dentro da app (serviço de acessibilidade) ---------------- */
+
+export type UssdScreen = { text: string; hasInput: boolean; buttons: string[] };
+
+/** true se o serviço de acessibilidade do DataSense está ligado (USSD sem sair da app). */
+export function ussdServiceEnabled(): boolean {
+  try {
+    return !!DataSenseNative?.isUssdServiceEnabled();
+  } catch {
+    return false;
+  }
+}
+export const openAccessibilitySettings = () => DataSenseNative?.openAccessibilitySettings();
+
+/** Marca o código (sem abrir o marcador) e devolve o texto da resposta da operadora. */
+export async function ussdSessionStart(code: string, subscriptionId: number | null = null): Promise<UssdScreen> {
+  if (!DataSenseNative) throw new Error('USSD na app só existe no Android');
+  if (!(await requestCallPhone())) throw new Error('Permissão de chamadas recusada');
+  return DataSenseNative.ussdSessionStart(code, subscriptionId);
+}
+export async function ussdSessionReply(text: string): Promise<UssdScreen> {
+  if (!DataSenseNative) throw new Error('USSD na app só existe no Android');
+  return DataSenseNative.ussdSessionReply(text);
+}
+export function ussdSessionEnd(): void {
+  try {
+    DataSenseNative?.ussdSessionEnd();
+  } catch {
+    /* já terminada */
+  }
+}
+
 /** Fonte de consumo para a sincronização (só Android). */
 export const usageSource = DataSenseNative ? { hourlyByApp: (from: number, to: number) => DataSenseNative!.getHourlyByApp(from, to) } : null;
+
+/** Totais do aparelho (dados móveis e Wi‑Fi) exatamente como o Android os conta; null sem módulo/permissão. */
+export async function getDeviceTotals(from: number, to: number): Promise<{ mobileBytes: number; wifiBytes: number } | null> {
+  if (!DataSenseNative) return null;
+  try {
+    return await DataSenseNative.getDeviceTotals(from, to);
+  } catch {
+    return null;
+  }
+}
 
 export function getInitialSharedText(): string | null {
   return DataSenseNative?.getInitialSharedText() ?? null;

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, View, type LayoutChangeEvent } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Text } from '../Text';
+import { Icon } from '../icons/Icon';
 
 export const HEAT_DAYS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 export const HEAT_DAYS_LONG = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
@@ -16,21 +17,33 @@ type Props = {
   cells: number[][];
   peak: { day: number; hour: number } | null;
   todayRow?: number;
+  /** Hora corrente (célula de «agora»), só na semana atual. */
+  nowCell?: { day: number; hour: number } | null;
+  /** Hora em que mais poupaste face à semana anterior (chama verde). */
+  saving?: { day: number; hour: number } | null;
   selected: { day: number; hour: number } | null;
   onSelect: (day: number, hour: number) => void;
   tooltip?: string | null;
 };
 
+const PEAK_FLAME = '#FF8A1F';
 const LABEL_W = 22;
 const GAP = 2;
 
 /** Mapa de calor 7 × 24 com 5 níveis do primário, pico assinalado e tooltip. */
-export function Heatmap({ cells, peak, todayRow, selected, onSelect, tooltip }: Props) {
+export function Heatmap({ cells, peak, todayRow, nowCell, saving, selected, onSelect, tooltip }: Props) {
   const { colors, heat } = useTheme();
   const [w, setW] = useState(0);
   const cell = w ? (w - LABEL_W - GAP * 23) / 24 : 0;
   const rowH = Math.max(cell, 16);
   const fade = useRef(new Animated.Value(0)).current;
+  // O foguinho do pico «respira» algumas vezes e fica quieto: dá vida ao mapa sem distrair.
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }), Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true })]), { iterations: 4 });
+    a.start();
+    return () => a.stop();
+  }, [pulse]);
   useEffect(() => {
     fade.setValue(0);
     Animated.timing(fade, { toValue: 1, duration: 450, useNativeDriver: true }).start();
@@ -50,9 +63,17 @@ export function Heatmap({ cells, peak, todayRow, selected, onSelect, tooltip }: 
               {row.map((v, h) => {
                 const isSel = selected?.day === d && selected?.hour === h;
                 const isPeak = peak?.day === d && peak?.hour === h;
+                const isSaving = !isPeak && saving?.day === d && saving?.hour === h;
+                const isNow = nowCell?.day === d && nowCell?.hour === h;
                 return (
-                  <Pressable key={h} onPress={() => onSelect(d, h)} hitSlop={1} accessibilityLabel={`${HEAT_DAYS_LONG[d]} ${h}h`} style={{ width: cell, height: cell, marginLeft: h ? GAP : 0, borderRadius: Math.max(2, cell * 0.22), backgroundColor: heat[heatLevel(v)], alignItems: 'center', justifyContent: 'center', borderWidth: isSel ? 2 : 0, borderColor: colors.tertiary, transform: isSel ? [{ scale: 1.18 }] : undefined, zIndex: isSel ? 2 : 0 }}>
-                    {isPeak ? <View style={{ width: cell * 0.42, height: cell * 0.42, borderRadius: cell, backgroundColor: colors.onPrimary }} /> : null}
+                  <Pressable key={h} onPress={() => onSelect(d, h)} hitSlop={1} accessibilityLabel={`${HEAT_DAYS_LONG[d]} ${h}h`} style={{ width: cell, height: cell, marginLeft: h ? GAP : 0, borderRadius: Math.max(2, cell * 0.22), backgroundColor: heat[heatLevel(v)], alignItems: 'center', justifyContent: 'center', borderWidth: isSel || isNow ? 2 : 0, borderColor: isSel ? colors.tertiary : colors.primary, transform: isSel ? [{ scale: 1.18 }] : undefined, zIndex: isSel ? 2 : 0 }}>
+                    {isPeak ? (
+                      <Animated.View style={{ transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.15] }) }] }}>
+                        <Icon name="flame" size={Math.max(10, cell * 0.95)} color={PEAK_FLAME} filled />
+                      </Animated.View>
+                    ) : isSaving ? (
+                      <Icon name="flame" size={Math.max(10, cell * 0.95)} color={colors.success} filled />
+                    ) : null}
                   </Pressable>
                 );
               })}

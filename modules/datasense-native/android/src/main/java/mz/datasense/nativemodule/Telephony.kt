@@ -15,13 +15,56 @@ internal class Telephony(private val context: Context) {
 
   private fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-  /** Cartões SIM ativos. Requer READ_PHONE_STATE. */
+  /** Cartões SIM ativos. Requer READ_PHONE_STATE (o número, quando o SIM o tem gravado, READ_PHONE_NUMBERS). */
   fun simCards(): List<Map<String, Any?>> {
     if (!granted(Manifest.permission.READ_PHONE_STATE)) throw SecurityException("READ_PHONE_STATE não concedida")
     val sm = context.getSystemService(SubscriptionManager::class.java) ?: return emptyList()
     val list: List<SubscriptionInfo> = sm.activeSubscriptionInfoList ?: emptyList()
+    val dataId = SubscriptionManager.getDefaultDataSubscriptionId()
     return list.map { s ->
-      mapOf("subscriptionId" to s.subscriptionId, "slot" to s.simSlotIndex + 1, "carrierName" to s.carrierName?.toString(), "displayName" to s.displayName?.toString(), "mcc" to mccOf(s), "mnc" to mncOf(s))
+      mapOf(
+        "subscriptionId" to s.subscriptionId,
+        "slot" to s.simSlotIndex + 1,
+        "carrierName" to s.carrierName?.toString(),
+        "displayName" to s.displayName?.toString(),
+        "mcc" to mccOf(s),
+        "mnc" to mncOf(s),
+        "number" to numberOf(sm, s),
+        "isDataDefault" to (s.subscriptionId == dataId),
+      )
+    }
+  }
+
+  /**
+   * Número do SIM, se o cartão o tiver gravado (muitos SIMs de Moçambique não têm: devolve null e a app pede o número).
+   * Android 13+: SubscriptionManager.getPhoneNumber; antes: TelephonyManager.line1Number.
+   */
+  @Suppress("DEPRECATION")
+  private fun numberOf(sm: SubscriptionManager, s: SubscriptionInfo): String? {
+    val hasPermission = granted(Manifest.permission.READ_PHONE_NUMBERS) || granted(Manifest.permission.READ_SMS)
+    if (!hasPermission) return null
+    return try {
+      val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        sm.getPhoneNumber(s.subscriptionId)
+      } else {
+        context.getSystemService(TelephonyManager::class.java)?.createForSubscriptionId(s.subscriptionId)?.line1Number
+      }
+      n?.takeIf { it.isNotBlank() }
+    } catch (e: SecurityException) {
+      null
+    }
+  }
+
+  /** Ranhura (1, 2…) do SIM que está a servir dados móveis agora; 0 se não se souber. */
+  fun dataSimSlot(): Int {
+    if (!granted(Manifest.permission.READ_PHONE_STATE)) return 0
+    return try {
+      val id = SubscriptionManager.getDefaultDataSubscriptionId()
+      if (id == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return 0
+      val sm = context.getSystemService(SubscriptionManager::class.java) ?: return 0
+      (sm.getActiveSubscriptionInfo(id)?.simSlotIndex ?: -1) + 1
+    } catch (e: SecurityException) {
+      0
     }
   }
 

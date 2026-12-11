@@ -84,6 +84,26 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  `
+  -- Consumo por rede: 'mobile' (cartão SIM, conta para o pacote) ou 'wifi' (nunca conta para o pacote).
+  -- sim = ranhura do SIM que estava a servir dados nessa hora (0 = desconhecido).
+  CREATE TABLE usage_hourly_v2 (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hour INTEGER NOT NULL,
+    package_name TEXT NOT NULL,
+    net TEXT NOT NULL DEFAULT 'mobile',
+    sim INTEGER NOT NULL DEFAULT 0,
+    label TEXT NOT NULL,
+    fg_bytes INTEGER NOT NULL,
+    bg_bytes INTEGER NOT NULL,
+    PRIMARY KEY (user_id, hour, package_name, net)
+  );
+  INSERT INTO usage_hourly_v2 (user_id, hour, package_name, net, sim, label, fg_bytes, bg_bytes)
+    SELECT user_id, hour, package_name, 'mobile', 0, label, fg_bytes, bg_bytes FROM usage_hourly;
+  DROP TABLE usage_hourly;
+  ALTER TABLE usage_hourly_v2 RENAME TO usage_hourly;
+  CREATE INDEX usage_user_hour ON usage_hourly(user_id, hour);
+  `,
 ];
 
 export type DB = DatabaseSync;

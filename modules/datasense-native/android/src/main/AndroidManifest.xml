@@ -4,6 +4,8 @@
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
   <!-- Operadora e SIM (SubscriptionManager). -->
   <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+  <!-- Número do SIM (só para pré-preencher o registo; nunca é enviado sem o utilizador confirmar). -->
+  <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
   <!-- Ler as SMS das operadoras (ativação e saldo dos pacotes); interpretadas só no telemóvel. -->
   <uses-permission android:name="android.permission.READ_SMS" />
   <!-- Consulta de saldo por USSD. -->
@@ -15,4 +17,17 @@
       <category android:name="android.intent.category.LAUNCHER" />
     </intent>
   </queries>
+  <application>
+    <!-- Lê só a janela do telefone (pacotes listados em res/xml) e só durante uma consulta USSD pedida pelo utilizador. -->
+    <service
+      android:name="mz.datasense.nativemodule.UssdAccessibilityService"
+      android:exported="false"
+      android:label="@string/datasense_ussd_service_label"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/datasense_ussd_service" />
+    </service>
+  </application>
 </manifest>

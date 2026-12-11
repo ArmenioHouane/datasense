@@ -33,6 +33,17 @@ test('volumes: decimais, vírgula, milhares, kb, bónus', () => {
   assert.deepEqual(b.map((v) => v.bonus), [false, true]);
 });
 
+test('volumes em bytes, KB e extenso', () => {
+  const mbs = (s: string) => extractVolumes(s).map((v) => v.mb);
+  assert.deepEqual(mbs('Restam 1073741824 bytes'), [1024]);
+  assert.deepEqual(mbs('Restam 1.073.741.824 bytes'), [1024]);
+  assert.deepEqual(mbs('Saldo: 536 870 912 Bytes'), [512]);
+  assert.deepEqual(mbs('Tem 512 KB'), [0.5]);
+  assert.deepEqual(mbs('Tem 2048 kbytes'), [2]);
+  assert.deepEqual(mbs('Tem 300 megabytes e 1 gigabyte'), [300, 1024]);
+  assert.deepEqual(mbs('Tem 3 MBytes'), [3]);
+});
+
 test('validade: data completa, sem ano, “às 23h59”, hoje/amanhã', () => {
   assert.equal(extractValidUntil(norm('válido até 17/12/2026 23:59'), NOW)!.at, T(2026, 12, 17, 23, 59));
   assert.equal(extractValidUntil(norm('Expira a 17-12 às 23h59'), NOW)!.at, T(2026, 12, 17, 23, 59));

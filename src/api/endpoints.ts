@@ -1,6 +1,6 @@
 import type { Client } from './client.ts';
 import type {
-  Answer, AppsUsage, Catalog, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, RecordSource, RegisterMode, Session, Settings, Tokens, UsageBucket, User,
+  Answer, AppsUsage, Catalog, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, RecordSource, RegisterMode, Session, Settings, Tokens, UsageBucket, UsageOverview, User,
 } from './types.ts';
 
 /** Todas as chamadas da app, tipadas. */
@@ -39,9 +39,10 @@ export function endpoints(c: Client) {
     },
     usage: {
       upload: (buckets: UsageBucket[]) => request<{ accepted: number; lastHour: number | null }>('/v1/usage', { method: 'POST', body: { buckets }, idempotencyKey: `usage-${buckets[0]?.hour ?? 0}-${buckets.length}` }),
-      apps: (from: number, to: number) => request<AppsUsage>('/v1/usage/apps', { query: { from, to } }),
-      heatmap: (from: number, to: number, opts: { packageName?: string; background?: boolean } = {}) =>
-        request<Heatmap>('/v1/usage/heatmap', { query: { from, to, package: opts.packageName, mode: opts.background ? 'background' : undefined } }),
+      apps: (from: number, to: number, opts: { net?: 'mobile' | 'wifi' | 'all'; sim?: number } = {}) => request<AppsUsage>('/v1/usage/apps', { query: { from, to, net: opts.net, sim: opts.sim } }),
+      overview: (from: number, to: number) => request<UsageOverview>('/v1/usage/overview', { query: { from, to } }),
+      heatmap: (from: number, to: number, opts: { packageName?: string; background?: boolean; net?: 'mobile' | 'wifi' | 'all'; sim?: number } = {}) =>
+        request<Heatmap>('/v1/usage/heatmap', { query: { from, to, package: opts.packageName, mode: opts.background ? 'background' : undefined, net: opts.net, sim: opts.sim } }),
     },
     insights: {
       list: () => request<{ insights: Insight[] }>('/v1/insights'),

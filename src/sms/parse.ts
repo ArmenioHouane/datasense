@@ -113,26 +113,34 @@ const APP_WORDS: [RegExp, string][] = [
 
 type Vol = { mb: number; raw: string; index: number; bonus: boolean };
 
-/** Volumes: “6.5GB”, “6,50 GB”, “1 536 MB”, “16589MB”, “1.536MB” (milhares), “800 Mb”. */
+/** MB por unidade: GB/gigas/gigabytes, MB/megas/megabytes, KB/kilobytes e bytes (“536870912 bytes”). */
+function mbPerUnit(unit: string): number {
+  if (/^g/.test(unit)) return 1024;
+  if (/^m/.test(unit)) return 1;
+  if (/^k/.test(unit)) return 1 / 1024;
+  return 1 / 1_048_576;
+}
+
+/** Volumes: “6.5GB”, “6,50 GB”, “1 536 MB”, “16589MB”, “1.536MB” (milhares), “800 Mb”, “512 KB”, “1.073.741.824 bytes”. */
 export function extractVolumes(text: string): Vol[] {
   const out: Vol[] = [];
-  const re = /(\d{1,3}(?:[ .\u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s?(gb|gigas?|mb|megas?|kb)\b/gi;
+  const re = /(\d{1,3}(?:[ .\u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s?(gigabytes?|gbytes?|gbs?|gigas?|megabytes?|mbytes?|mbs?|megas?|kilobytes?|kbytes?|kbs?|bytes?)\b/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const rawNum = m[1]!;
     const unit = m[2]!.toLowerCase();
-    const isMb = unit.startsWith('m');
-    const isKb = unit === 'kb';
+    const perUnit = mbPerUnit(unit);
+    const smallUnit = perUnit < 1 || unit.startsWith('m');
     let n: number;
-    if (/^\d{1,3}([ .\u00a0]\d{3})+$/.test(rawNum) && (isMb || isKb || /[ \u00a0]/.test(rawNum))) n = Number(rawNum.replace(/[ .\u00a0]/g, ''));
+    if (/^\d{1,3}([ .\u00a0]\d{3})+$/.test(rawNum) && (smallUnit || /[ \u00a0]/.test(rawNum))) n = Number(rawNum.replace(/[ .\u00a0]/g, ''));
     else n = Number(rawNum.replace(',', '.'));
     if (!Number.isFinite(n) || n <= 0) continue;
-    const mb = isKb ? n / 1024 : isMb ? n : n * 1024;
+    const mb = n * perUnit;
     const before = norm(text.slice(Math.max(0, m.index - 30), m.index));
     const after = norm(text.slice(m.index + m[0].length, m.index + m[0].length + 30));
     // Qualificador imediatamente antes (“bónus de 800MB”, “Bonus noturno: 300MB”) ou depois (“800MB de bónus”).
     const bonus = /(bonus|happy hour|gratis|extra|noturn[oa]|noite)[^.;!?\d]{0,12}$/.test(before) || /^\s*\(?\s*(de |em )?(bonus|extra|gratis|noturn|happy|para a noite|das 18)/.test(after);
-    out.push({ mb: Math.round(mb * 100) / 100, raw: m[0], index: m.index, bonus });
+    out.push({ mb: mb < 1 ? Math.round(mb * 10_000) / 10_000 : Math.round(mb * 100) / 100, raw: m[0], index: m.index, bonus });
   }
   return out;
 }

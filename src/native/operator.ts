@@ -23,3 +23,13 @@ export type DetectedSim = NativeSimCard & { operator: OperatorId | null };
 export function detectOperators(sims: NativeSimCard[]): DetectedSim[] {
   return [...sims].sort((a, b) => a.slot - b.slot).map((s) => ({ ...s, operator: operatorOfSim(s) }));
 }
+
+/** «+258 84 123 4567», «258841234567», «841234567» → «84 123 4567»; null se não parecer um número moçambicano. */
+export function normalizeMzPhone(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let d = raw.replace(/\D/g, '');
+  if (d.startsWith('00258')) d = d.slice(5);
+  else if (d.startsWith('258') && d.length === 12) d = d.slice(3);
+  if (!/^8[2-7]\d{7}$/.test(d)) return null;
+  return `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
+}

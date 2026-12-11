@@ -32,7 +32,7 @@ export function loadRows(db: DB, cfg: Config, userId: string): { rows: RecordRow
     const tz = readSettings(getUser(db, userId).settings).timeZone;
     const from = rows[0]!.activated_at - 3_600_000;
     const hours = db
-      .prepare('SELECT hour, package_name, SUM(fg_bytes + bg_bytes) AS b FROM usage_hourly WHERE user_id = ? AND hour >= ? AND hour < ? GROUP BY hour, package_name ORDER BY hour')
+      .prepare("SELECT hour, package_name, SUM(fg_bytes + bg_bytes) AS b FROM usage_hourly WHERE user_id = ? AND net = 'mobile' AND hour >= ? AND hour < ? GROUP BY hour, package_name ORDER BY hour")
       .all(userId, from, now) as { hour: number; package_name: string; b: number }[];
     device.clear();
     for (const [id, used] of attributeUsage(rows, hours, tz)) device.set(id, used);
@@ -221,7 +221,7 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
     // Por dia (fuso do utilizador)
     const tz = readSettings(getUser(db, c.userId!).settings).timeZone;
     const exp = expiresAt(p, row.activated_at) ?? cfg.now();
-    const days = db.prepare('SELECT hour, SUM(fg_bytes + bg_bytes) AS b FROM usage_hourly WHERE user_id = ? AND hour >= ? AND hour < ? GROUP BY hour').all(c.userId!, row.activated_at, Math.min(exp, cfg.now())) as { hour: number; b: number }[];
+    const days = db.prepare("SELECT hour, SUM(fg_bytes + bg_bytes) AS b FROM usage_hourly WHERE user_id = ? AND net = 'mobile' AND hour >= ? AND hour < ? GROUP BY hour").all(c.userId!, row.activated_at, Math.min(exp, cfg.now())) as { hour: number; b: number }[];
     const byDay = new Map<string, number>();
     const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
     for (const d of days) byDay.set(f.format(d.hour), (byDay.get(f.format(d.hour)) ?? 0) + d.b / 1024 / 1024);

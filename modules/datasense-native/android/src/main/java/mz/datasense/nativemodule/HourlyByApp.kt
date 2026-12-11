@@ -7,12 +7,20 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 
 /**
- * Consumo móvel por app e por hora, no formato aceite por POST /v1/usage:
- * { hour (início da hora, UTC ms), packageName, label, fgBytes, bgBytes }.
+ * Consumo por app e por hora, **separado por rede** (SIM = "mobile", Wi‑Fi = "wifi"), no formato de POST /v1/usage:
+ * { hour (início da hora, UTC ms), packageName, label, fgBytes, bgBytes, net, sim }.
  *
- * O Android guarda o detalhe por UID em blocos de ~2 h; cada bloco é repartido
- * proporcionalmente pelas horas que cobre. O resultado é determinístico, por isso
- * reenviar o mesmo intervalo substitui (não duplica) os valores no servidor.
+ * Porque é assim (medido no emulador, comparando com `dumpsys netstats`):
+ * - O Android guarda o consumo **por app** em blocos de 2 h, mas o total **do aparelho** com resolução de 1 h.
+ *   Repartir um bloco de 2 h a meio (50/50) coloca o tráfego na hora errada; por isso cada bloco é repartido
+ *   pelas suas horas **na proporção do tráfego total do aparelho em cada hora** (só se não houver tráfego
+ *   nenhum é que se reparte por igual).
+ * - `queryDetails` devolve o estado agregado (STATE_ALL), logo nunca mostra o "primeiro plano". `querySummary`
+ *   devolve entradas separadas STATE_DEFAULT / STATE_FOREGROUND, que é o que as Definições do Android usam.
+ * - Cada bloco de 2 h alinhado ao UTC é consultado inteiro, por isso não há proporções a meio de blocos:
+ *   o total de todas as apps de um bloco é exatamente o que o Android contabilizou.
+ *
+ * O resultado é determinístico: reenviar o mesmo intervalo substitui (não duplica) os valores no servidor.
  */
 internal class HourlyByApp(private val context: Context) {
 
@@ -20,41 +28,75 @@ internal class HourlyByApp(private val context: Context) {
     context.getSystemService(NetworkStatsManager::class.java)
       ?: throw IllegalStateException("NetworkStatsManager indisponível")
 
-  fun query(from: Long, to: Long): List<Map<String, Any?>> {
-    // (hora, uid) → [fg, bg]
-    val acc = HashMap<Long, HashMap<Int, DoubleArray>>()
-    stats.queryDetails(MOBILE, null, from, to).use { ns ->
+  fun query(from: Long, to: Long, now: Long = System.currentTimeMillis()): List<Map<String, Any?>> {
+    val sim = Telephony(context).dataSimSlot()
+    return network(MOBILE, "mobile", from, to, now, sim) + network(WIFI, "wifi", from, to, now, 0)
+  }
+
+  /** Totais do aparelho no período (o que as Definições › Rede mostram), para conciliar com a soma por app. */
+  fun deviceTotals(from: Long, to: Long): Map<String, Any?> {
+    fun total(type: Int): Double {
+      val b = stats.querySummaryForDevice(type, null, from, to) ?: return 0.0
+      return (b.rxBytes + b.txBytes).toDouble()
+    }
+    return mapOf("mobileBytes" to total(MOBILE), "wifiBytes" to total(WIFI))
+  }
+
+  private fun network(type: Int, net: String, from: Long, to: Long, now: Long, sim: Int): List<Map<String, Any?>> {
+    val first = from - Math.floorMod(from, CHUNK)
+    val last = minOf(to, now + CHUNK)
+    val out = ArrayList<Map<String, Any?>>()
+    val names = HashMap<Int, Pair<String, String>>()
+    var c = first
+    while (c < last) {
+      val perUid = uidBytes(type, c, c + CHUNK)
+      if (perUid.isNotEmpty()) {
+        val hours = hoursOf(type, c, now)
+        for ((uid, v) in perUid) {
+          val (pkg, label) = names.getOrPut(uid) { describe(uid) }
+          for ((h, share) in hours) {
+            if (h < from || h >= to) continue
+            val fg = Math.round(v[0] * share)
+            val bg = Math.round(v[1] * share)
+            if (fg + bg <= 0) continue
+            out.add(mapOf("hour" to h.toDouble(), "packageName" to pkg, "label" to label, "fgBytes" to fg.toDouble(), "bgBytes" to bg.toDouble(), "net" to net, "sim" to sim))
+          }
+        }
+      }
+      c += CHUNK
+    }
+    return out
+  }
+
+  /** (fg, bg) por UID no bloco [start, end). Primeiro plano = STATE_FOREGROUND; o resto conta como 2.º plano. */
+  private fun uidBytes(type: Int, start: Long, end: Long): Map<Int, DoubleArray> {
+    val acc = HashMap<Int, DoubleArray>()
+    stats.querySummary(type, null, start, end).use { ns ->
       val b = NetworkStats.Bucket()
       while (ns.hasNextBucket()) {
         ns.getNextBucket(b)
         val bytes = (b.rxBytes + b.txBytes).toDouble()
         if (bytes <= 0.0) continue
-        val start = maxOf(b.startTimeStamp, from)
-        val end = minOf(maxOf(b.endTimeStamp, b.startTimeStamp + HOUR), to)
-        val span = (maxOf(b.endTimeStamp, b.startTimeStamp + HOUR) - b.startTimeStamp).toDouble()
-        val fg = b.state == NetworkStats.Bucket.STATE_FOREGROUND
-        var h = start - Math.floorMod(start, HOUR)
-        while (h < end) {
-          val sliceStart = maxOf(h, b.startTimeStamp)
-          val sliceEnd = minOf(h + HOUR, b.startTimeStamp + span.toLong())
-          if (sliceEnd > sliceStart) {
-            val part = bytes * (sliceEnd - sliceStart) / span
-            val row = acc.getOrPut(h) { HashMap() }.getOrPut(b.uid) { DoubleArray(2) }
-            if (fg) row[0] += part else row[1] += part
-          }
-          h += HOUR
-        }
+        val row = acc.getOrPut(b.uid) { DoubleArray(2) }
+        if (b.state == NetworkStats.Bucket.STATE_FOREGROUND) row[0] += bytes else row[1] += bytes
       }
     }
-    val names = HashMap<Int, Pair<String, String>>()
-    val out = ArrayList<Map<String, Any?>>()
-    for ((hour, byUid) in acc) {
-      for ((uid, v) in byUid) {
-        val (pkg, label) = names.getOrPut(uid) { describe(uid) }
-        out.add(mapOf("hour" to hour.toDouble(), "packageName" to pkg, "label" to label, "fgBytes" to Math.round(v[0]).toDouble(), "bgBytes" to Math.round(v[1]).toDouble()))
-      }
+    return acc
+  }
+
+  /**
+   * Horas do bloco que já começaram e a fração do bloco que cabe a cada uma:
+   * proporcional ao tráfego total do aparelho nessa hora (resolução de 1 h do Android).
+   */
+  private fun hoursOf(type: Int, start: Long, now: Long): List<Pair<Long, Double>> {
+    val hours = (0 until (CHUNK / HOUR).toInt()).map { start + it * HOUR }.filter { it <= now }
+    if (hours.isEmpty()) return emptyList()
+    val w = hours.map { h ->
+      val b = stats.querySummaryForDevice(type, null, h, h + HOUR)
+      if (b == null) 0.0 else (b.rxBytes + b.txBytes).toDouble()
     }
-    return out
+    val sum = w.sum()
+    return if (sum > 0.0) hours.mapIndexed { i, h -> h to w[i] / sum } else hours.map { it to 1.0 / hours.size }
   }
 
   private fun describe(uid: Int): Pair<String, String> {
@@ -75,9 +117,14 @@ internal class HourlyByApp(private val context: Context) {
 
   private companion object {
     const val HOUR = 3_600_000L
+    /** Bloco de detalhe por app do Android (alinhado ao UTC). */
+    const val CHUNK = 2 * HOUR
     const val SYSTEM_UID = 1000
 
     @Suppress("DEPRECATION")
     const val MOBILE = ConnectivityManager.TYPE_MOBILE
+
+    @Suppress("DEPRECATION")
+    const val WIFI = ConnectivityManager.TYPE_WIFI
   }
 }

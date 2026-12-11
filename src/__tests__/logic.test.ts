@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectOperators, operatorOfSim } from '../native/operator';
+import { detectOperators, normalizeMzPhone, operatorOfSim } from '../native/operator';
 import { parseUssdBalance } from '../native/ussd';
 import { inQuietHours, nextWeeklySummary, planAlerts, shouldWarnLowBalance, snoozeTime, type AlertInput } from '../native/alerts';
 import { fmt, formatGb, timeLeft, volume, initials } from '../domain/format';
@@ -15,8 +15,13 @@ test('operadora: MCC/MNC de Moçambique e nome', () => {
   assert.equal(operatorOfSim({ mcc: '643', mnc: '01', carrierName: 'mCel', displayName: null }), 'tmcel');
   assert.equal(operatorOfSim({ mcc: null, mnc: null, carrierName: 'Vodacom MZ', displayName: null }), 'vodacom');
   assert.equal(operatorOfSim({ mcc: '268', mnc: '01', carrierName: 'Outra', displayName: null }), null);
-  const s = detectOperators([{ subscriptionId: 7, slot: 2, carrierName: 'Tmcel', displayName: null, mcc: '643', mnc: '01' }, { subscriptionId: 3, slot: 1, carrierName: 'Vodacom', displayName: null, mcc: '643', mnc: '04' }]);
+  const s = detectOperators([{ subscriptionId: 7, slot: 2, carrierName: 'Tmcel', displayName: null, mcc: '643', mnc: '01', number: null, isDataDefault: false }, { subscriptionId: 3, slot: 1, carrierName: 'Vodacom', displayName: null, mcc: '643', mnc: '04', number: '+258841234567', isDataDefault: true }]);
   assert.deepEqual(s.map((x) => [x.slot, x.operator]), [[1, 'vodacom'], [2, 'tmcel']]);
+  assert.equal(normalizeMzPhone(s[0]!.number), '84 123 4567');
+  assert.equal(normalizeMzPhone('00258 86 987 6543'), '86 987 6543');
+  assert.equal(normalizeMzPhone('841234567'), '84 123 4567');
+  assert.equal(normalizeMzPhone('+27 82 123 4567'), null);
+  assert.equal(normalizeMzPhone(null), null);
 });
 
 test('USSD/SMS de saldo: GB/MB, bónus, validade, textos sem saldo', () => {

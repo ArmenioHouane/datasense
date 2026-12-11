@@ -24,6 +24,9 @@ type S = {
   syncedAt: number | null;
   pendingOps: OutboxOp[];
   syncing: boolean;
+  /** Última sincronização do consumo medido pelo Android (ms) e se está a decorrer. */
+  usageSyncedAt: number | null;
+  usageSyncing: boolean;
   /** Incrementa quando os dados mudam (os ecrãs de consumo/insights recarregam). */
   version: number;
   hydrate: () => Promise<void>;
@@ -37,7 +40,7 @@ type S = {
   reset: () => void;
 };
 
-const empty = { records: [], months: [], loaded: false, loading: false, error: null, offline: false, syncedAt: null, pendingOps: [], syncing: false, version: 0 };
+const empty = { records: [], months: [], loaded: false, loading: false, error: null, offline: false, syncedAt: null, pendingOps: [], syncing: false, usageSyncedAt: null, usageSyncing: false, version: 0 };
 
 export const useDataStore = create<S>()((set, get) => {
   const bump = () => set((s) => ({ version: s.version + 1 }));
@@ -129,15 +132,18 @@ export const useDataStore = create<S>()((set, get) => {
       }
     },
     syncUsage: async () => {
-      if (!usageSource || !(await hasUsageAccess())) return 0;
+      if (!usageSource || get().usageSyncing || !(await hasUsageAccess())) return 0;
+      set({ usageSyncing: true });
       try {
         const r = await syncUsage(api, usageSource, usageCursor);
-        if (r.sent) {
-          await get().refresh();
-        }
+        set({ usageSyncedAt: Date.now() });
+        // Os ecrãs de consumo recarregam sempre que chegam medições novas ou revistas.
+        if (r.sent) bump();
         return r.sent;
       } catch {
         return 0;
+      } finally {
+        set({ usageSyncing: false });
       }
     },
     reset: () => set({ ...empty }),

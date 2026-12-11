@@ -4,10 +4,11 @@ import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '@/theme/ThemeProvider';
 import { BarChart, BottomSheet, Button, Card, Dialog, EmptyState, ErrorState, Icon, IconButton, KeyValue, LinearProgress, ListGroup, ListItem, LoadingBlock, PrimaryTabs, Scaffold, SectionHeader, Text, TextField, WavyRing } from '@/components';
 import type { Reconciliation } from '@/api/types';
-import { ago, dateTime, fmt, relativeDay, volumeLabel } from '@/domain/format';
+import { ago, dateTime, fmt, parseVolumeInput, relativeDay, volumeLabel } from '@/domain/format';
 import { useGb } from '@/hooks';
-import { dialUssd, checkBalanceByUssd } from '@/native/device';
-import { parseUssdBalance } from '@/native/ussd';
+import { dialUssd, checkBalanceByUssd, HAS_NATIVE, openAccessibilitySettings, ussdServiceEnabled } from '@/native/device';
+import { UssdSessionSheet } from './UssdSessionSheet';
+import { parseUssdBalance, USSD } from '@/native/ussd';
 import { api } from '@/rn/api';
 import { useAction, useResource } from '@/rn/resource';
 import { operatorOf, packageNotes, usePackage, useCatalogStore } from '@/store/catalog';
@@ -32,6 +33,7 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
   const [tab, setTab] = useState<0 | 1 | 2>(route.params.tab ?? 1);
   const [calc, setCalc] = useState(false);
   const [ussd, setUssd] = useState(false);
+  const [session, setSession] = useState(false);
   const [manual, setManual] = useState<{ open: boolean; value: string; raw?: string }>({ open: false, value: '' });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rec = useResource<Reconciliation>(() => api.records.reconciliation(id), [id, version]);
@@ -53,6 +55,8 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
   const runUssd = async () => {
     setUssd(false);
     if (!p) return;
+    // Com o serviço de acessibilidade ligado, o USSD corre dentro da app (sem abrir o marcador).
+    if (ussdServiceEnabled()) return void setSession(true);
     const r = await checkBalanceByUssd(p.operator, null);
     if (r.kind === 'parsed') return void save.run(r.balance.gb, 'ussd');
     if (r.kind === 'error') return snackbar(r.message);
@@ -174,7 +178,8 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
         <Button testID="calc-ok" label="Entendi" fullWidth onPress={() => setCalc(false)} />
       </BottomSheet>
 
-      <Dialog visible={ussd} onClose={() => setUssd(false)} icon="dialpad" title={`Consultar saldo ${op?.ussd ?? ''}?`} body="O telemóvel marca o código da operadora. A resposta atualiza a conciliação." actions={[{ label: 'Cancelar', onPress: () => setUssd(false) }, { label: 'Marcar', testID: 'ussd-ok', onPress: () => void runUssd() }]} />
+      <Dialog visible={ussd} onClose={() => setUssd(false)} icon="dialpad" title={`Consultar saldo ${op?.ussd ?? ''}?`} body="O telemóvel marca o código da operadora. A resposta atualiza a conciliação." actions={[{ label: 'Cancelar', onPress: () => setUssd(false) }, ...(HAS_NATIVE && !ussdServiceEnabled() ? [{ label: 'Ativar na app', testID: 'ussd-enable', onPress: () => { setUssd(false); openAccessibilitySettings(); } }] : []), { label: 'Marcar', testID: 'ussd-ok', onPress: () => void runUssd() }]} />
+      <UssdSessionSheet visible={session} code={op?.ussd ?? USSD[p.operator].menu} onClose={() => setSession(false)} onBalance={(b) => { setSession(false); void save.run(b.gb, 'ussd'); }} />
 
       <Dialog
         visible={manual.open}
@@ -187,15 +192,15 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
             testID: 'manual-save',
             loading: save.busy,
             onPress: async () => {
-              const v = parseFloat(manual.value.replace(',', '.'));
-              if (!Number.isFinite(v) || v < 0) return snackbar('Indica um valor em GB (ex.: 2,5)');
+              const v = parseVolumeInput(manual.value);
+              if (v == null) return snackbar('Indica o saldo, por exemplo: 2,5 GB, 800 MB, 512 KB ou 536870912 bytes');
               if (await save.run(v, 'manual')) setManual({ open: false, value: '' });
             },
           },
         ]}
       >
         {manual.raw ? <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginBottom: 14 }}>{manual.raw}</Text> : null}
-        <TextField testID="manual-gb" label="GB restantes" value={manual.value} onChangeText={(value) => setManual((m) => ({ ...m, value }))} keyboardType="decimal-pad" error={save.error?.kind === 'validation' ? save.error.message : null} helper={`O pacote tem ${volumeLabel(p)}.`} />
+        <TextField testID="manual-gb" label="Saldo restante (GB, MB, KB ou bytes)" value={manual.value} onChangeText={(value) => setManual((m) => ({ ...m, value }))} keyboardType="default" autoCapitalize="none" error={save.error?.kind === 'validation' ? save.error.message : null} helper={`O pacote tem ${volumeLabel(p)}.`} />
       </Dialog>
 
       <Dialog

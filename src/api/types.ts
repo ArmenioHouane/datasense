@@ -84,10 +84,13 @@ export type Reconciliation = {
   idealDailyMb: number;
 };
 
-export type UsageBucket = { hour: number; packageName: string; label: string; fgBytes: number; bgBytes: number };
+export type NetKind = 'mobile' | 'wifi';
+export type UsageBucket = { hour: number; packageName: string; label: string; fgBytes: number; bgBytes: number; net?: NetKind; sim?: number };
 export type AppUsage = { packageName: string; label: string; fgGb: number; bgGb: number; gb: number; share: number; deltaPct: number | null };
-export type AppsUsage = { from: number; to: number; totalGb: number; backgroundGb: number; apps: AppUsage[] };
-export type Heatmap = { from: number; to: number; timeZone: string; mb: number[][]; peak: { day: number; hour: number; mb: number }; hourTotals: number[] };
+export type AppsUsage = { from: number; to: number; net?: NetKind | 'all'; totalGb: number; backgroundGb: number; apps: AppUsage[] };
+export type NetTotals = { gb: number; backgroundGb: number; lastHour: number | null };
+export type UsageOverview = { from: number; to: number; mobile: NetTotals; wifi: NetTotals; sims: { sim: number; gb: number }[] };
+export type Heatmap = { from: number; to: number; net?: NetKind | 'all'; timeZone: string; mb: number[][]; peak: { day: number; hour: number; mb: number }; hourTotals: number[] };
 
 export type Insight = { id: string; kind: 'alert' | 'saving' | 'usage'; tone: 'warning' | 'error' | 'tertiary' | 'teal' | 'success'; icon: string; title: string; body: string; at: number; target: string };
 export type Need = { dailyGb: number; weeklyGb: number; monthlyGb: number; basis: 'device' | 'records'; samples: number };

@@ -48,7 +48,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
     <>
       <Text variant="titleLarge" color="primary" emphasized style={{ flex: 1, paddingLeft: 12 }}>DataSense</Text>
       <IconButton icon="search" accessibilityLabel="Perguntar" onPress={() => navigation.navigate('Ask')} />
-      <Touchable testID="avatar" accessibilityRole="button" accessibilityLabel="Conta" onPress={() => navigation.navigate('Account')} style={{ borderRadius: 18, marginHorizontal: 6 }}>
+      <Touchable testID="avatar" accessibilityRole="button" accessibilityLabel="Conta" onPress={() => navigation.navigate('Account')} style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }}>
         <Avatar name={user.name} />
       </Touchable>
     </>
