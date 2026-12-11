@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'mz.datasense.nativemodule'
+version = '1.0.0'
+
+android {
+  namespace "mz.datasense.nativemodule"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // @RequiresApi (verificação de nível de API pelo lint)
+  implementation "androidx.annotation:annotation:1.6.0"
+}

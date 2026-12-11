@@ -2,8 +2,8 @@ node_modules/
 dist/
 dist-web/
 .expo/
-android/
-ios/
+/android/
+/ios/
 .test-build/
 .env
 *.log
