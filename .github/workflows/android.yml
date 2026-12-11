@@ -57,10 +57,21 @@ jobs:
 
       - name: Confirmar o módulo nativo e o manifesto
         run: |
-          npx expo-modules-autolinking resolve --platform android --json | grep -q 'mz.datasense.nativemodule.DataSenseNativeModule'
-          grep -q 'usesCleartextTraffic="true"' android/app/src/main/AndroidManifest.xml
-          grep -q 'android.intent.action.SEND' android/app/src/main/AndroidManifest.xml
-          grep -q 'android.permission.READ_SMS' android/app/src/main/AndroidManifest.xml
+          MAN=android/app/src/main/AndroidManifest.xml
+          npx expo-modules-autolinking resolve --platform android --json > autolinking.json
+          fail=0
+          check() { # descrição, ficheiro, padrão
+            if grep -q "$3" "$2"; then echo "OK    $1"; else echo "::error::FALTA $1"; fail=1; fi
+          }
+          check "módulo nativo no autolinking" autolinking.json 'DataSenseNative'
+          check "HTTP permitido (usesCleartextTraffic)" "$MAN" 'usesCleartextTraffic="true"'
+          check "partilha de texto (SEND)" "$MAN" 'android.intent.action.SEND'
+          check "permissão READ_SMS" "$MAN" 'android.permission.READ_SMS'
+          if [ "$fail" = 1 ]; then
+            echo "--- autolinking (resumo) ---"; head -c 1500 autolinking.json
+            echo; echo "--- manifesto ---"; cat "$MAN"
+            exit 1
+          fi
 
       # arm64-v8a (maioria dos telemóveis), armeabi-v7a (Android Go / gama de entrada), x86_64 (emulador).
       - name: Compilar APK
