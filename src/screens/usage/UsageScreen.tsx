@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { AppGlyph, Card, ChipRow, ConnectedButtonGroup, Donut, EmptyState, ErrorState, FilterChip, Icon, IconButton, LinearProgress, ListGroup, ListItem, LoadingBlock, Scaffold, Text, type ColorProp } from '@/components';
+import { AppLogo, Card, ChipRow, ConnectedButtonGroup, Donut, EmptyState, ErrorState, FilterChip, Icon, IconButton, LinearProgress, ListGroup, ListItem, LoadingBlock, Scaffold, Text, type ColorProp } from '@/components';
 import type { AppsUsage, NetKind, UsageOverview } from '@/api/types';
 import { fmt, startOfDay, DAY } from '@/domain/format';
 import { appStyle } from '@/data/apps';
 import { useActiveRecord, useGb } from '@/hooks';
+import { metaOf, useAppMeta } from '@/native/appInfo';
 import { getDeviceTotals, HAS_NATIVE } from '@/native/device';
 import { api } from '@/rn/api';
 import { useResource } from '@/rn/resource';
@@ -71,6 +72,7 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
   const [range, setRange] = useState<Range>(1);
   const [traffic, setTraffic] = useState<Traffic>('all');
   const [net, setNet] = useState<NetKind>('mobile');
+  const [showSystem, setShowSystem] = useState(false);
   const now = Date.now();
   const from = range === 0 ? startOfDay(now) : range === 1 ? (active?.activatedAt ?? now - 7 * DAY) : now - 30 * DAY;
   const res = useResource<AppsUsage>(() => api.usage.apps(from, Date.now(), { net }), [range, active?.id, version, net]);
@@ -80,25 +82,31 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
     void syncUsage();
   }, [syncUsage]);
 
-  // Top 4 + “Outras”, com o filtro de tráfego aplicado.
+  // Ícones reais e apps do sistema (serviços sem ícone no lançador) vindos do Android.
+  useAppMeta(d?.apps.map((a) => a.packageName) ?? []);
+  const isSystem = (pkg: string) => metaOf(pkg)?.system === true;
+  // Top 4 + “Outras”, com o filtro de tráfego aplicado; os serviços do sistema ficam recolhidos numa só linha.
   const pick = (a: { fgGb: number; bgGb: number; gb: number }) => (traffic === 'all' ? a.gb : traffic === 'background' ? a.bgGb : a.fgGb);
   const sorted = d ? [...d.apps].sort((a, b) => pick(b) - pick(a)).filter((a) => pick(a) > 0) : [];
-  const head = sorted.slice(0, 4);
-  const tail = sorted.slice(4);
-  const rows = [...head.map((a) => ({ key: a.packageName, label: a.label, value: pick(a), delta: a.deltaPct, pkg: a.packageName })), ...(tail.length ? [{ key: 'other', label: `Outras (${tail.length})`, value: tail.reduce((s, a) => s + pick(a), 0), delta: null as number | null, pkg: null as string | null }] : [])];
+  const user = showSystem ? sorted : sorted.filter((a) => !isSystem(a.packageName));
+  const system = showSystem ? [] : sorted.filter((a) => isSystem(a.packageName));
+  const head = user.slice(0, 4);
+  const tail = user.slice(4);
+  const rows = [
+    ...head.map((a) => ({ key: a.packageName, label: a.label, value: pick(a), delta: a.deltaPct, pkg: a.packageName as string | null })),
+    ...(tail.length ? [{ key: 'other', label: `Outras (${tail.length})`, value: tail.reduce((s, a) => s + pick(a), 0), delta: null as number | null, pkg: null as string | null }] : []),
+    ...(system.length ? [{ key: 'system', label: `Sistema e serviços (${system.length})`, value: system.reduce((s, a) => s + pick(a), 0), delta: null as number | null, pkg: null as string | null }] : []),
+  ];
   const total = rows.reduce((s, r) => s + r.value, 0);
   const max = Math.max(...rows.map((r) => r.value), 0.0001);
   const costPerGb = active?.costPerUsedGb ?? null;
-  const colors: ColorProp[] = rows.map((r, i) => (r.key === 'other' ? 'outlineVariant' : appStyle(r.key, i).chart));
+  const colors: ColorProp[] = rows.map((r, i) => (r.key === 'other' || r.key === 'system' ? 'outlineVariant' : appStyle(r.key, i).chart));
 
   return (
     <Scaffold title="Consumo" refreshing={res.refreshing} onRefresh={() => { void syncUsage().then(() => res.reload()); }} actions={<IconButton icon="schedule" accessibilityLabel="Horas e comportamento" onPress={() => navigation.navigate('Behavior')} />}>
       <ConnectedButtonGroup value={range} onChange={setRange} options={[{ key: 0, label: 'Hoje', testID: 'rg-0' }, { key: 1, label: active ? 'Este pacote' : '7 dias', testID: 'rg-1' }, { key: 2, label: '30 dias', testID: 'rg-2' }]} />
-      <ChipRow>
-        <FilterChip testID="net-mobile" label="Dados móveis" selected={net === 'mobile'} onPress={() => setNet('mobile')} />
-        <FilterChip testID="net-wifi" label="Wi‑Fi" selected={net === 'wifi'} onPress={() => setNet('wifi')} />
-      </ChipRow>
-      <ChipRow style={{ marginBottom: 16 }}>
+      <ConnectedButtonGroup style={{ marginBottom: 0 }} value={net} onChange={setNet} options={[{ key: 'mobile', label: 'Dados móveis', testID: 'net-mobile' }, { key: 'wifi', label: 'Wi‑Fi', testID: 'net-wifi' }]} />
+      <ChipRow style={{ marginTop: 12, marginBottom: 16 }} selectedIndex={TRAFFIC.findIndex((t) => t.key === traffic)}>
         {TRAFFIC.map((t) => (
           <FilterChip key={t.key} testID={`fg-${t.key}`} label={t.label} selected={traffic === t.key} onPress={() => setTraffic(t.key)} />
         ))}
@@ -125,9 +133,10 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
           </Card>
           <ListGroup>
             {rows.map((r, i) => {
-              const st = r.key === 'other' ? { brand: null, bg: '#74777F' } : appStyle(r.key, i);
+              const st = r.key === 'other' || r.key === 'system' ? { brand: null, bg: '#74777F' } : appStyle(r.key, i);
+              const meta = r.pkg ? metaOf(r.pkg) : undefined;
               return (
-                <ListItem key={r.key} testID={`app-${i}`} chevron={false} onPress={r.pkg ? () => navigation.navigate('AppDetail', { packageName: r.pkg!, label: r.label, from, to: Date.now() }) : undefined} leading={<AppGlyph brand={st.brand} bg={st.bg} />} title={<View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text variant="titleMedium">{r.label}</Text><Text variant="titleMedium" tabular>{gb(r.value)}</Text></View>}>
+                <ListItem key={r.key} testID={`app-${i}`} chevron={false} onPress={r.pkg ? () => navigation.navigate('AppDetail', { packageName: r.pkg!, label: r.label, from, to: Date.now() }) : r.key === 'system' ? () => setShowSystem(true) : undefined} leading={<AppLogo icon={meta?.icon} brand={st.brand} bg={st.bg} />} title={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text variant="titleMedium" numberOfLines={1} style={{ flex: 1 }}>{r.label}</Text><Text variant="titleMedium" tabular style={{ flexShrink: 0 }}>{gb(r.value)}</Text></View>}>
                   <View style={{ marginVertical: 6 }}>
                     <LinearProgress percent={(r.value / max) * 100} color={colors[i]!} track="surfaceContainerHigh" />
                   </View>

@@ -6,6 +6,9 @@ export type NativeDeviceTotals = { mobileBytes: number; wifiBytes: number };
 
 export type NativeSimCard = { subscriptionId: number; slot: number; carrierName: string | null; displayName: string | null; mcc: string | null; mnc: string | null; number: string | null; isDataDefault: boolean };
 
+/** Ícone (PNG em base64) e se é um serviço do sistema sem ícone no lançador. */
+export type NativeAppInfo = { icon: string | null; system: boolean };
+
 /** Ecrã USSD lido pelo serviço de acessibilidade. */
 export type NativeUssdScreen = { text: string; hasInput: boolean; buttons: string[] };
 

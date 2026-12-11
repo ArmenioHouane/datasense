@@ -1,11 +1,12 @@
 import React from 'react';
 import { View } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { AppGlyph, BarChart, Card, ErrorState, Grid2, Icon, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, Text, Tile } from '@/components';
+import { AppLogo, BarChart, Card, ErrorState, Grid2, Icon, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, Text, Tile } from '@/components';
 import type { AppsUsage, Heatmap } from '@/api/types';
 import { fmt } from '@/domain/format';
 import { appStyle } from '@/data/apps';
 import { useActiveRecord, useGb } from '@/hooks';
+import { metaOf, useAppMeta } from '@/native/appInfo';
 import { openAppSettings } from '@/native/device';
 import { api } from '@/rn/api';
 import { useResource } from '@/rn/resource';
@@ -18,6 +19,7 @@ export function AppDetailScreen({ route }: RootScreenProps<'AppDetail'>) {
   const { packageName, label, from, to } = route.params;
   const active = useActiveRecord();
   const res = useResource<[AppsUsage, Heatmap]>(() => Promise.all([api.usage.apps(from, to), api.usage.heatmap(from, to, { packageName })]), [packageName, from, to]);
+  useAppMeta([packageName]);
   const st = appStyle(packageName, 0);
   const app = res.data?.[0].apps.find((a) => a.packageName === packageName);
   const hourly = res.data?.[1].hourTotals ?? [];
@@ -26,7 +28,7 @@ export function AppDetailScreen({ route }: RootScreenProps<'AppDetail'>) {
   return (
     <Scaffold back title={label} largeTitle={null} refreshing={res.refreshing} onRefresh={() => void res.reload()}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginHorizontal: 4, marginBottom: 16 }}>
-        <AppGlyph brand={st.brand} bg={st.bg} size={56} />
+        <AppLogo icon={metaOf(packageName)?.icon} brand={st.brand} bg={st.bg} size={56} />
         <View style={{ flex: 1 }}>
           <Text variant="headlineMedium" numberOfLines={1}>{label}</Text>
           <Text variant="bodyMedium" color="onSurfaceVariant">{app ? `${Math.round(app.share * 100)}% do total no período` : packageName}</Text>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ActivityIndicator, Animated, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Image, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { initials, relativeDay } from '@/domain/format';
 import { Text } from './Text';
@@ -148,4 +148,10 @@ export function KeyValue({ k, v, color }: { k: string; v: string; color?: string
       <Text variant="labelLarge" color={color ?? 'onSurface'} tabular>{v}</Text>
     </View>
   );
+}
+
+/** Ícone real da app (PNG do Android) em círculo; sem ele, o ícone de marca/genérico. */
+export function AppLogo({ icon, brand, bg, size = 40 }: { icon?: string | null; brand: BrandName | null; bg: string; size?: number }) {
+  if (!icon) return <AppGlyph brand={brand} bg={bg} size={size} />;
+  return <Image source={{ uri: `data:image/png;base64,${icon}` }} style={{ width: size, height: size, borderRadius: size / 2 }} accessibilityIgnoresInvertColors />;
 }

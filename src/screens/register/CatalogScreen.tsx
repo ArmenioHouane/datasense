@@ -61,7 +61,7 @@ export function CatalogScreen({ navigation, route }: RootScreenProps<'Catalog'>)
           <>
             <SearchBar testID="cat-search" value={q} onChangeText={setQ} placeholder="Pesquisar: 6,5 GB, 200, mensal…" />
             <ConnectedButtonGroup value={d.operator} onChange={(o) => { setQ(''); d.setOperator(o, catalog.operators.find((x) => x.id === o)?.categories[0] ?? ''); }} options={catalog.operators.map((o) => ({ key: o.id, label: o.name, testID: `cop-${o.id}` }))} />
-            <ChipRow style={{ marginBottom: 16 }}>
+            <ChipRow style={{ marginBottom: 16 }} selectedIndex={q ? undefined : (op?.categories ?? []).indexOf(d.category)}>
               {(op?.categories ?? []).map((c) => (
                 <FilterChip key={c} testID={`cc-${c}`} label={c} count={opPkgs.filter((p) => p.category === c).length} selected={!q && d.category === c} onPress={() => { setQ(''); d.setCategory(c); }} />
               ))}

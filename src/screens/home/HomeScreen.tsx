@@ -3,7 +3,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { AppGlyph, Avatar, Button, Card, EmptyState, Fab, Grid2, Icon, IconButton, KeyValue, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, ShapeIcon, StatusBanner, Tag, Text, Tile, Touchable, WavyRing } from '@/components';
+import { metaOf, useAppMeta } from '@/native/appInfo';
+import { AppLogo, Avatar, Button, Card, EmptyState, Fab, Grid2, Icon, IconButton, KeyValue, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, ShapeIcon, StatusBanner, Tag, Text, Tile, Touchable, WavyRing } from '@/components';
 import type { AppsUsage, Insight } from '@/api/types';
 import { countdown, fmt, relativeDay, DAY, HOUR } from '@/domain/format';
 import { appStyle } from '@/data/apps';
@@ -44,9 +45,9 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
     void loadExtras();
   }, [loadExtras, data.version]);
 
-  const top = (
+  const top = <Text variant="titleLarge" color="primary" emphasized style={{ paddingLeft: 12 }}>DataSense</Text>;
+  const topActions = (
     <>
-      <Text variant="titleLarge" color="primary" emphasized style={{ flex: 1, paddingLeft: 12 }}>DataSense</Text>
       <IconButton icon="search" accessibilityLabel="Perguntar" onPress={() => navigation.navigate('Ask')} />
       <Touchable testID="avatar" accessibilityRole="button" accessibilityLabel="Conta" onPress={() => navigation.navigate('Account')} style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }}>
         <Avatar name={user.name} />
@@ -57,7 +58,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
   const month = data.months.at(-1);
   return (
     <View style={{ flex: 1 }}>
-      <Scaffold leading={top} largeTitle={null} bottomInset={96} onScrollY={(y) => setExtended(y < 80)} refreshing={data.loading && data.loaded} onRefresh={() => { void data.refresh(); void data.syncUsage(); void loadExtras(); }}>
+      <Scaffold leading={top} actions={topActions} largeTitle={null} bottomInset={96} onScrollY={(y) => setExtended(y < 80)} refreshing={data.loading && data.loaded} onRefresh={() => { void data.refresh(); void data.syncUsage(); void loadExtras(); }}>
         <Text variant="headlineMedium" style={{ marginHorizontal: 4, marginBottom: 16 }}>Olá, {user.name.split(' ')[0]}</Text>
         <StatusBanner offline={data.offline} pending={data.pendingOps.length} syncing={data.syncing} />
         <SmsDetections compact />
@@ -104,6 +105,7 @@ function ActiveContent({ onPlan, navigation, apps }: { onPlan: () => void; navig
   const { colors } = useTheme();
   const gb = useGb();
   const now = useNow(1000);
+  useAppMeta(apps?.apps.map((a) => a.packageName) ?? []);
   const register = useRegisterPackage();
   const catalog = useCatalogStore((s) => s.catalog);
   const r = useActiveRecord()!;
@@ -128,7 +130,7 @@ function ActiveContent({ onPlan, navigation, apps }: { onPlan: () => void; navig
   const totalDays = p.unlimitedValidity ? null : p.hours ? p.hours / 24 : p.days!;
   const ideal = totalDays ? p.gb / totalDays : null;
   const op = operatorOf(catalog, p.operator);
-  const topApps = apps?.apps.slice(0, 3) ?? [];
+  const topApps = apps?.apps.filter((a) => metaOf(a.packageName)?.system !== true).slice(0, 3) ?? [];
   return (
     <>
       {soon ? (
@@ -189,7 +191,7 @@ function ActiveContent({ onPlan, navigation, apps }: { onPlan: () => void; navig
         <ListGroup>
           {topApps.map((a, i) => {
             const st = appStyle(a.packageName, i);
-            return <ListItem key={a.packageName} onPress={() => navigation.navigate('AppDetail', { packageName: a.packageName, label: a.label, from: r.activatedAt, to: Date.now() })} chevron={false} leading={<AppGlyph brand={st.brand} bg={st.bg} />} title={a.label} trailing={<Text variant="bodyMedium" color="onSurfaceVariant" tabular>{gb(a.gb)}</Text>} />;
+            return <ListItem key={a.packageName} onPress={() => navigation.navigate('AppDetail', { packageName: a.packageName, label: a.label, from: r.activatedAt, to: Date.now() })} chevron={false} leading={<AppLogo icon={metaOf(a.packageName)?.icon} brand={st.brand} bg={st.bg} />} title={a.label} trailing={<Text variant="bodyMedium" color="onSurfaceVariant" tabular>{gb(a.gb)}</Text>} />;
           })}
         </ListGroup>
       ) : (

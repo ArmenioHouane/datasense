@@ -66,6 +66,11 @@ class DataSenseNativeModule : Module() {
       }
     }
 
+    /** Ícone (PNG base64) e se é um serviço do sistema, por pacote Android. */
+    AsyncFunction("getAppInfo") { packages: List<String> ->
+      AppInfo(context).query(packages)
+    }
+
     AsyncFunction("readSms") { since: Double, limit: Int ->
       try {
         SmsInbox(context).read(since.toLong(), limit)

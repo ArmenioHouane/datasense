@@ -1,5 +1,5 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen } from './DataSenseNative.types';
+import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo } from './DataSenseNative.types';
 
 declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> {
   hasUsageAccess(): boolean;
@@ -8,6 +8,7 @@ declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> 
   getHourlyByApp(from: number, to: number): Promise<NativeHourlyBucket[]>;
   getDeviceTotals(from: number, to: number): Promise<NativeDeviceTotals>;
   getSimCards(): Promise<NativeSimCard[]>;
+  getAppInfo(packages: string[]): Promise<Record<string, NativeAppInfo>>;
   readSms(since: number, limit: number): Promise<NativeSms[]>;
   sendUssd(code: string, subscriptionId: number | null): Promise<string>;
   isUssdServiceEnabled(): boolean;

@@ -4,7 +4,6 @@ import Svg, { Circle, ClipPath, Defs, G, Line, Path, Rect } from 'react-native-s
 import { useColor, type ColorProp } from '../useColor';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
-const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
 /** Caminho polar + comprimento real (o react-native-svg não suporta pathLength de forma fiável). */
 function polar(c: number, f: (t: number) => number, a0: number, a1: number, step: number): { d: string; len: number } {
@@ -67,11 +66,22 @@ export function LinearProgress({ percent, wavy, color = 'primary', track = 'seco
   const sw = wavy ? 4 : 6;
   const y = height / 2;
   const x1 = Math.max(sw, w * p);
+  // O preenchimento cresce por estado (o clipPath animado não repinta no Android e a barra ficava vazia).
   const grow = useRef(new Animated.Value(0)).current;
+  const [cur, setCur] = useState(0);
   useEffect(() => {
     if (!w) return;
+    if (process.env.NODE_ENV === 'test') {
+      setCur(x1);
+      return undefined;
+    }
+    const id = grow.addListener(({ value }) => setCur(value));
     grow.setValue(0);
-    Animated.timing(grow, { toValue: x1, duration: 900, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: false }).start();
+    Animated.timing(grow, { toValue: x1, duration: 700, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: false }).start(() => setCur(x1));
+    return () => {
+      grow.removeListener(id);
+      grow.stopAnimation();
+    };
   }, [x1, w, grow]);
   const wavePath = useMemo(() => {
     let d = '';
@@ -85,7 +95,7 @@ export function LinearProgress({ percent, wavy, color = 'primary', track = 'seco
         <Svg width={w} height={height}>
           <Defs>
             <ClipPath id={id}>
-              <AnimatedRect x={0} y={0} height={height} width={grow} />
+              <Rect x={0} y={0} height={height} width={cur} />
             </ClipPath>
           </Defs>
           {p > 0 ? <G clipPath={`url(#${id})`}>{wavy ? <Path d={wavePath} stroke={fg} strokeWidth={sw} strokeLinecap="round" fill="none" /> : <Line x1={sw / 2} y1={y} x2={x1 - sw / 2} y2={y} stroke={fg} strokeWidth={sw} strokeLinecap="round" />}</G> : null}
