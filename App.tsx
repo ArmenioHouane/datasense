@@ -11,6 +11,7 @@ import { linking } from '@/navigation/linking';
 import { TABS } from '@/navigation/NavigationBar';
 import { SnackbarHost, SuccessHost } from '@/components';
 import { useAppBridge } from '@/app/Bridge';
+import { ErrorBoundary } from '@/app/ErrorBoundary';
 
 const TAB_NAMES = new Set<string>(TABS.map((t) => t.name));
 
@@ -39,9 +40,11 @@ function Shell() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
-        <Shell />
-      </ThemeProvider>
+      <ErrorBoundary>
+        <ThemeProvider>
+          <Shell />
+        </ThemeProvider>
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

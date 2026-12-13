@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useTheme } from '@/theme/ThemeProvider';
 import { AppLogo, Card, ChipRow, ConnectedButtonGroup, Donut, EmptyState, ErrorState, FilterChip, Icon, IconButton, LinearProgress, ListGroup, ListItem, LoadingBlock, Scaffold, Text, type ColorProp } from '@/components';
 import type { AppsUsage, NetKind, UsageOverview } from '@/api/types';
 import { fmt, startOfDay, DAY } from '@/domain/format';
@@ -38,6 +39,7 @@ function ReconcileCard({ from, to, net, version }: ReconcileProps) {
   const ov = useResource<UsageOverview>(() => api.usage.overview(hourFrom, to), [hourFrom, version]);
   const dev = useResource<{ mobileBytes: number; wifiBytes: number } | null>(() => getDeviceTotals(hourFrom, to), [hourFrom, version]);
   const syncedAt = useDataStore((s) => s.usageSyncedAt);
+  const usageError = useDataStore((s) => s.usageError);
   const syncing = useDataStore((s) => s.usageSyncing);
   if (!ov.data || !dev.data) return null;
   const android = net === 'mobile' ? dev.data.mobileBytes : dev.data.wifiBytes;
@@ -60,11 +62,13 @@ function ReconcileCard({ from, to, net, version }: ReconcileProps) {
         </Text>
       ) : null}
       <Text variant="labelSmall" color="onSurfaceVariant">{syncedAt ? `Última atualização às ${new Date(syncedAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}` : 'Ainda sem atualização nesta sessão'}</Text>
+      {usageError ? <Text variant="labelSmall" color="error">Falha ao enviar o consumo: {usageError.message}</Text> : null}
     </Card>
   );
 }
 
 export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
+  const { colors: theme } = useTheme();
   const gb = useGb();
   const active = useActiveRecord();
   const version = useDataStore((s) => s.version);
@@ -133,7 +137,7 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
           </Card>
           <ListGroup>
             {rows.map((r, i) => {
-              const st = r.key === 'other' || r.key === 'system' ? { brand: null, bg: '#74777F' } : appStyle(r.key, i);
+              const st = r.key === 'other' || r.key === 'system' ? { brand: null, bg: theme.outline } : appStyle(r.key, i);
               const meta = r.pkg ? metaOf(r.pkg) : undefined;
               return (
                 <ListItem key={r.key} testID={`app-${i}`} chevron={false} onPress={r.pkg ? () => navigation.navigate('AppDetail', { packageName: r.pkg!, label: r.label, from, to: Date.now() }) : r.key === 'system' ? () => setShowSystem(true) : undefined} leading={<AppLogo icon={meta?.icon} brand={st.brand} bg={st.bg} />} title={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text variant="titleMedium" numberOfLines={1} style={{ flex: 1 }}>{r.label}</Text><Text variant="titleMedium" tabular style={{ flexShrink: 0 }}>{gb(r.value)}</Text></View>}>

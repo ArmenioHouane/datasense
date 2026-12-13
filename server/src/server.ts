@@ -9,6 +9,7 @@ import { authRoutes } from './routes/auth.ts';
 import { meRoutes } from './routes/me.ts';
 import { recordRoutes } from './routes/records.ts';
 import { dataRoutes } from './routes/data.ts';
+import { diagnosticsRoutes } from './routes/diagnostics.ts';
 
 export type Logger = (line: Record<string, unknown>) => void;
 
@@ -52,6 +53,7 @@ export function createApp(cfg: Config, db: DB, log: Logger = (l) => console.log(
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const started = Date.now();
     const requestId = randomUUID();
+  diagnosticsRoutes(router, cfg, log);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const ip = (req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
     const origin = req.headers.origin;

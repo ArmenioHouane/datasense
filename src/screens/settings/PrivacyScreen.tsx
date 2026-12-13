@@ -1,5 +1,7 @@
 import { SmsToggleRow } from '../sms/SmsDetections';
+import '@/diagnostics';
 import React, { useRef, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { Share, View } from 'react-native';
 import { BottomSheet, Button, Card, Dialog, ErrorState, Icon, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, Switch, Tag, Text, TextField, type IconName } from '@/components';
 import type { Session } from '@/api/types';
@@ -35,6 +37,8 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
   const [pw, setPw] = useState(false);
   const [delAcc, setDelAcc] = useState<{ open: boolean; password: string }>({ open: false, password: '' });
   const [exporting, setExporting] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const pendingWipe = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const grant = async (k: keyof PermissionState) => {
@@ -61,6 +65,18 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
       snackbar(e instanceof Error ? e.message : 'Não foi possível exportar');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const saveBackup = async () => {
+    setBackingUp(true);
+    try {
+      const data = await api.me.backup();
+      await Share.share({ title: 'datasense-copia-de-seguranca.json', message: JSON.stringify(data) });
+    } catch (e) {
+      snackbar(e instanceof Error ? e.message : 'Não foi possível guardar a cópia');
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -103,7 +119,9 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
       <ListGroup>
         <ListItem leading={<LeadingIcon name="storage" />} title="Na tua conta" subtitle={`${records} ${records === 1 ? 'pacote registado' : 'pacotes registados'}`} />
         <ListItem testID="export" leading={<LeadingIcon name="download" />} title="Exportar histórico (CSV)" subtitle={exporting ? 'A preparar…' : 'Pacotes, consumo e custos'} chevron={false} onPress={exporting ? undefined : () => void exportCsv()} />
-        <ListItem leading={<LeadingIcon name="hub" />} title="Partilhar estatísticas anónimas" subtitle="Ajuda a melhorar recomendações (opcional)" trailing={<Switch testID="share-stats" value={settings.shareAnonymousStats} onValueChange={(v) => void update({ shareAnonymousStats: v })} accessibilityLabel="Partilhar estatísticas anónimas" />} />
+        <ListItem testID="backup" leading={<LeadingIcon name="download" />} title="Guardar cópia de segurança" subtitle={backingUp ? 'A preparar…' : 'Ficheiro JSON com pacotes, saldos e consumo diário'} chevron={false} onPress={backingUp ? undefined : () => void saveBackup()} />
+        <ListItem testID="restore" leading={<LeadingIcon name="storage" />} title="Restaurar cópia" subtitle="Cola o conteúdo de uma cópia guardada; nada existente é apagado" onPress={() => setRestoreOpen(true)} />
+        <ListItem leading={<LeadingIcon name="hub" />} title="Partilhar estatísticas anónimas" subtitle="Envia apenas erros técnicos anónimos (área, mensagem curta, versão da app, plataforma e modelo). Nunca telefone, nome, SMS ou consumo. Desligado, nada sai do telemóvel." trailing={<Switch testID="share-stats" value={settings.shareAnonymousStats} onValueChange={(v) => void update({ shareAnonymousStats: v })} accessibilityLabel="Partilhar estatísticas anónimas" />} />
       </ListGroup>
       <SectionHeader title="Segurança" />
       <ListGroup>
@@ -138,6 +156,7 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
       >
         <TextField testID="delete-password" label="Palavra-passe" value={delAcc.password} onChangeText={(password) => setDelAcc((d) => ({ ...d, password }))} password error={deleteAccount.fieldError('password')} />
       </Dialog>
+      <RestoreSheet visible={restoreOpen} onClose={() => setRestoreOpen(false)} onDone={() => void dataRefresh()} />
       <ChangePasswordSheet visible={pw} onClose={() => { setPw(false); void sessions.reload(); }} />
     </Scaffold>
   );
@@ -157,6 +176,93 @@ function ChangePasswordSheet({ visible, onClose }: { visible: boolean; onClose: 
         <Button label="Cancelar" variant="outlined" style={{ flex: 1 }} onPress={onClose} />
         <Button testID="pw-save" label="Guardar" style={{ flex: 2 }} loading={act.busy} disabled={!cur || !next || !!hint} onPress={async () => { if ((await act.run()) !== null) { setCur(''); setNext(''); onClose(); } }} />
       </View>
+    </BottomSheet>
+  );
+}
+
+const MAX_BACKUP_CHARS = 250_000;
+
+/** Valida o texto colado (JSON de uma cópia). Devolve o objeto ou a mensagem de erro. */
+function parseBackup(text: string): { ok: true; data: Record<string, unknown>; records: number } | { ok: false; error: string } {
+  const t = text.trim();
+  if (!t) return { ok: false, error: 'Cola aqui o conteúdo da cópia de segurança' };
+  if (t.length > MAX_BACKUP_CHARS) return { ok: false, error: 'A cópia é grande demais para restaurar de uma vez' };
+  let data: unknown;
+  try {
+    data = JSON.parse(t);
+  } catch {
+    return { ok: false, error: 'O texto não é uma cópia válida (JSON incompleto ou alterado)' };
+  }
+  const o = data as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object' || Array.isArray(o) || o.version !== 1 || !Array.isArray(o.records) || !Array.isArray(o.readings) || !Array.isArray(o.usage_daily)) {
+    return { ok: false, error: 'Isto não parece uma cópia de segurança do DataSense' };
+  }
+  return { ok: true, data: o, records: o.records.length };
+}
+
+function RestoreSheet({ visible, onClose, onDone }: { visible: boolean; onClose: () => void; onDone: () => void }) {
+  const [text, setText] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const parsed = text.trim() ? parseBackup(text) : null;
+  const problem = parsed && !parsed.ok ? parsed.error : null;
+
+  const close = () => { setText(''); setConfirm(false); setResult(null); setError(null); onClose(); };
+  const paste = async () => {
+    const t = await Clipboard.getStringAsync().catch(() => '');
+    if (!t) return snackbar('A área de transferência está vazia');
+    setText(t);
+    setResult(null);
+    setError(null);
+  };
+  const run = async () => {
+    const p = parseBackup(text);
+    if (!p.ok) return setError(p.error);
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.me.restore(p.data);
+      setResult(`Restaurado: ${r.records.imported} pacotes, ${r.readings.imported} saldos e ${r.usageDaily.imported} dias de consumo. Já existiam: ${r.records.skipped} pacotes.${r.settingsApplied ? ' Definições aplicadas.' : ''}`);
+      setText('');
+      setConfirm(false);
+      onDone();
+    } catch (e) {
+      setConfirm(false);
+      setError(e instanceof Error ? e.message : 'Não foi possível restaurar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <BottomSheet visible={visible} onClose={close}>
+      <Text variant="titleLarge" style={{ marginBottom: 8 }}>Restaurar cópia</Text>
+      <Text variant="bodyMedium" color="onSurfaceVariant" style={{ marginBottom: 12 }}>Cola o conteúdo da cópia guardada. Só são acrescentados os registos que ainda não existem; nada é apagado nem substituído.</Text>
+      {result ? (
+        <>
+          <Text testID="restore-result" variant="bodyLarge" style={{ marginBottom: 12 }}>{result}</Text>
+          <Button label="Fechar" style={{ marginTop: 6 }} onPress={close} />
+        </>
+      ) : confirm && parsed?.ok ? (
+        <>
+          <Text variant="titleMedium" style={{ marginBottom: 6 }}>Restaurar {parsed.records} {parsed.records === 1 ? 'pacote' : 'pacotes'} da cópia?</Text>
+          <Text variant="bodyMedium" color="onSurfaceVariant">Os dados atuais ficam como estão; é seguro repetir.</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+            <Button label="Voltar" variant="outlined" style={{ flex: 1 }} onPress={() => setConfirm(false)} />
+            <Button testID="restore-confirm" label="Restaurar" style={{ flex: 2 }} loading={busy} onPress={() => void run()} />
+          </View>
+        </>
+      ) : (
+        <>
+          <TextField testID="restore-text" label="Conteúdo da cópia (JSON)" value={text} onChangeText={(t) => { setText(t); setError(null); }} multiline numberOfLines={5} autoCapitalize="none" autoCorrect={false} style={{ minHeight: 110 }} error={problem ?? error} helper={parsed?.ok ? `${parsed.records} ${parsed.records === 1 ? 'pacote' : 'pacotes'} na cópia` : undefined} />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+            <Button testID="restore-paste" label="Colar" variant="outlined" icon="paste" style={{ flex: 1 }} onPress={() => void paste()} />
+            <Button testID="restore-go" label="Restaurar" style={{ flex: 1 }} disabled={!parsed?.ok} onPress={() => setConfirm(true)} />
+          </View>
+        </>
+      )}
     </BottomSheet>
   );
 }

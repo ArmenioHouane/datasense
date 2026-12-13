@@ -12,6 +12,7 @@ import { authRoutes } from '../../server/src/routes/auth.ts';
 import { meRoutes } from '../../server/src/routes/me.ts';
 import { recordRoutes } from '../../server/src/routes/records.ts';
 import { dataRoutes } from '../../server/src/routes/data.ts';
+import { diagnosticsRoutes } from '../../server/src/routes/diagnostics.ts';
 
 export function localConfig(now: () => number = () => Date.now()): Config {
   return {
@@ -65,6 +66,7 @@ export function createLocalServer(db: DB, cfg: Config): LocalFetch {
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase();
     const rest = input.replace(/^[a-z]+:\/\/[^/?#]*/i, '');
+  diagnosticsRoutes(router, cfg, () => undefined); // sem registo: na app o diagnóstico nunca sai do dispositivo
     const qi = rest.indexOf('?');
     let path = qi < 0 ? rest : rest.slice(0, qi);
     if (path.length > 1) path = path.replace(/\/+$/, '');

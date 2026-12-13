@@ -9,6 +9,7 @@ import { outboxStorage, readJson, usageCursor, writeJson } from '../rn/storage';
 import { hasUsageAccess, usageSource } from '../native/device';
 import { pkgMap, useCatalogStore } from './catalog';
 import { snackbar } from './snackbar';
+import { reportError } from '../diagnostics/log';
 
 const isOffline = (e: unknown) => e instanceof ApiError && (e.kind === 'network' || e.kind === 'timeout' || (e.kind === 'server' && e.status >= 502));
 
@@ -27,6 +28,8 @@ type S = {
   /** Última sincronização do consumo medido pelo Android (ms) e se está a decorrer. */
   usageSyncedAt: number | null;
   usageSyncing: boolean;
+  /** Último erro ao sincronizar o consumo (null = última tentativa correu bem). Nunca é engolido em silêncio. */
+  usageError: { message: string; at: number } | null;
   /** Incrementa quando os dados mudam (os ecrãs de consumo/insights recarregam). */
   version: number;
   hydrate: () => Promise<void>;
@@ -40,7 +43,7 @@ type S = {
   reset: () => void;
 };
 
-const empty = { records: [], months: [], loaded: false, loading: false, error: null, offline: false, syncedAt: null, pendingOps: [], syncing: false, usageSyncedAt: null, usageSyncing: false, version: 0 };
+const empty = { records: [], months: [], loaded: false, loading: false, error: null, offline: false, syncedAt: null, pendingOps: [], syncing: false, usageSyncedAt: null, usageSyncing: false, usageError: null, version: 0 };
 
 export const useDataStore = create<S>()((set, get) => {
   const bump = () => set((s) => ({ version: s.version + 1 }));
@@ -136,11 +139,16 @@ export const useDataStore = create<S>()((set, get) => {
       set({ usageSyncing: true });
       try {
         const r = await syncUsage(api, usageSource, usageCursor);
-        set({ usageSyncedAt: Date.now() });
+        set({ usageSyncedAt: Date.now(), usageError: null });
         // Os ecrãs de consumo recarregam sempre que chegam medições novas ou revistas.
         if (r.sent) bump();
         return r.sent;
-      } catch {
+      } catch (e) {
+        // Sem rede é normal (a próxima tentativa recupera); qualquer outro erro fica visível para diagnóstico.
+        if (!isOffline(e)) {
+          set({ usageError: { message: e instanceof Error ? e.message : String(e), at: Date.now() } });
+          reportError('usage-sync', e);
+        }
         return 0;
       } finally {
         set({ usageSyncing: false });
