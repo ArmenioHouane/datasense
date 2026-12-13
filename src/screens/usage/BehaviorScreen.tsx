@@ -97,11 +97,11 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
               <HeatLegend />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}><Icon name="flame" size={14} color="#FF8A1F" filled /><Text variant="bodySmall" color="onSurfaceVariant">pico</Text></View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}><Icon name="flame" size={14} color="warning" filled /><Text variant="bodySmall" color="onSurfaceVariant">pico</Text></View>
                 {saving ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}><Icon name="flame" size={14} color="success" filled /><Text variant="bodySmall" color="onSurfaceVariant">poupança</Text></View> : null}
               </View>
             </View>
-            <View style={{ marginTop: 12, padding: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer, minHeight: 44 }} accessibilityLiveRegion="polite">
+            <View style={{ marginTop: 12, padding: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, minHeight: 44 }} accessibilityLiveRegion="polite">
               {detail ? (
                 <>
                   <Text variant="bodyMedium" emphasized>{detail.title}</Text>

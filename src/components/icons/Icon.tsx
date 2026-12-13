@@ -10,7 +10,9 @@ type Props = { name: IconName; size?: number; color?: ColorProp; filled?: boolea
 /** Ícone Material (outlined/filled) em SVG — sem fontes externas. */
 export const Icon = memo(function Icon({ name, size = 24, color = 'onSurfaceVariant', filled }: Props) {
   const fill = useColor(color);
-  const paths = ICON_PATHS[name][filled ? 'f' : 'o'];
+  // Nome desconhecido (ex.: ícone novo vindo do servidor) não pode rebentar o ecrã: usa a lâmpada.
+  const entry = ICON_PATHS[name] ?? ICON_PATHS.bulb;
+  const paths = entry[filled ? 'f' : 'o'] ?? entry.o;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
       {paths.map((d, i) => (

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { BottomActionBar, Button, EmptyState, Icon, ListGroup, ListItem, LoadingBlock, Radio, Scaffold, SectionHeader, Text } from '@/components';
 import type { OperatorId } from '@/api/types';
+import { useTheme } from '@/theme/ThemeProvider';
+import { OPERATOR_BRAND } from '@/theme/tokens';
 import { pricePerGb, validity, volumeLabel, HOUR } from '@/domain/format';
 import { getSimCards } from '@/native/device';
 import { POPULAR, pkgMap, useCatalogStore } from '@/store/catalog';
@@ -10,13 +12,10 @@ import { useRegisterDraft } from '@/store/register';
 import { useSessionStore } from '@/store/session';
 import type { RootScreenProps } from '@/navigation/types';
 
-const SIM_STYLE: Record<OperatorId, { fg: string; bg: string; sub: string }> = {
-  vodacom: { fg: '#B3261E', bg: '#FFDAD6', sub: '84 / 85' },
-  movitel: { fg: '#8B5000', bg: '#FFE0B2', sub: '86 / 87' },
-  tmcel: { fg: '#001A41', bg: '#D8E2FF', sub: '82 / 83' },
-};
+const SIM_SUB: Record<OperatorId, string> = { vodacom: '84 / 85', movitel: '86 / 87', tmcel: '82 / 83' };
 
 export function OperatorScreen({ navigation }: RootScreenProps<'Operator'>) {
+  const { dark } = useTheme();
   const catalog = useCatalogStore((s) => s.catalog);
   const loadCatalog = useCatalogStore((s) => s.load);
   const user = useSessionStore((s) => s.user)!;
@@ -66,12 +65,12 @@ export function OperatorScreen({ navigation }: RootScreenProps<'Operator'>) {
               onPress={() => choose(o)}
               chevron={false}
               title={catalog?.operators.find((x) => x.id === o)?.name ?? o}
-              subtitle={<Text variant="bodySmall" color={op === o ? 'onPrimaryContainer' : 'onSurfaceVariant'}>{detected[o] ?? SIM_STYLE[o].sub}</Text>}
+              subtitle={<Text variant="bodySmall" color={op === o ? 'onPrimaryContainer' : 'onSurfaceVariant'}>{detected[o] ?? SIM_SUB[o]}</Text>}
               leading={
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
                   <Radio selected={op === o} />
-                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: SIM_STYLE[o].bg, alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon name="sim" filled color={SIM_STYLE[o].fg} size={22} />
+                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: OPERATOR_BRAND[o][dark ? 'dark' : 'light'].bg, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="sim" filled color={OPERATOR_BRAND[o][dark ? 'dark' : 'light'].fg} size={22} />
                   </View>
                 </View>
               }

@@ -63,8 +63,8 @@ export function AppDetailScreen({ route }: RootScreenProps<'AppDetail'>) {
               <Text variant="bodySmall" color="onSurfaceVariant">2.º plano {gb(app.bgGb)}</Text>
             </View>
             <View style={{ flexDirection: 'row', gap: 3, marginTop: 8 }}>
-              <View style={{ flex: Math.max(0.01, 1 - bgShare), height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
-              <View style={{ flex: Math.max(0.01, bgShare), height: 10, borderRadius: 5, backgroundColor: colors.tertiary }} />
+              <View style={{ flex: Math.max(0.01, 1 - bgShare), height: 10, borderRadius: 999, backgroundColor: colors.primary }} />
+              <View style={{ flex: Math.max(0.01, bgShare), height: 10, borderRadius: 999, backgroundColor: colors.tertiary }} />
             </View>
           </Card>
           <ListGroup>

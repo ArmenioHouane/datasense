@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Avatar, Button, Card, FilterChip, Icon, ListGroup, ListItem, Radio, Scaffold, SectionHeader, Tag, Text, WavyRing, type IconName } from '@/components';
+import { Avatar, Button, Card, FilterChip, Icon, ListGroup, ListItem, LoadingBlock, Radio, Scaffold, SectionHeader, Tag, Text, WavyRing, type IconName } from '@/components';
 import type { Settings } from '@/api/types';
 import { SEEDS, type SeedId } from '@/theme/colors';
 import { useSessionStore } from '@/store/session';
@@ -15,6 +15,12 @@ const THEMES: { key: Settings['theme']; title: string; body: string; icon: IconN
 ];
 
 export function AppearanceScreen(_: RootScreenProps<'SettingsAppearance'>) {
+  const loaded = useSessionStore((s) => !!s.settings);
+  if (!loaded) return <Scaffold back title="Aparência"><LoadingBlock rows={3} /></Scaffold>;
+  return <AppearanceContent />;
+}
+
+function AppearanceContent() {
   const { colors } = useTheme();
   const name = useSessionStore((s) => s.user?.name ?? '');
   const st = useSessionStore((s) => s.settings)!;
@@ -27,7 +33,7 @@ export function AppearanceScreen(_: RootScreenProps<'SettingsAppearance'>) {
           <Text variant="titleSmall" style={{ flex: 1 }}>Pré-visualização</Text>
           <Tag label={SEEDS[st.seed].label} tone="primary" />
         </View>
-        <View style={{ backgroundColor: colors.primaryContainer, borderRadius: 18, padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+        <View style={{ backgroundColor: colors.primaryContainer, borderRadius: 16, padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
           <WavyRing percent={58} size={56} stroke={6} track="surfaceContainerLowest" />
           <View>
             <Text variant="labelMedium" color="onPrimaryContainer" style={{ opacity: 0.75 }}>EXEMPLO</Text>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Button, Card, ExpressiveShape, Icon, IconButton, LeadingIcon, ListGroup, ListItem, Radio, Scaffold, SectionHeader, Switch, Tag, Text } from '@/components';
+import { Button, Card, ErrorState, ExpressiveShape, Icon, IconButton, LeadingIcon, ListGroup, ListItem, LoadingBlock, Radio, Scaffold, SectionHeader, Switch, Tag, Text } from '@/components';
 import type { OperatorId } from '@/api/types';
 import { ago } from '@/domain/format';
 import { getSimCards, HAS_NATIVE, openAccessibilitySettings, ussdServiceEnabled } from '@/native/device';
@@ -9,16 +9,17 @@ import { normalizeMzPhone, type DetectedSim } from '@/native/operator';
 import { sellablePackages, useCatalogStore } from '@/store/catalog';
 import { useSessionStore } from '@/store/session';
 import { snackbar } from '@/store/snackbar';
+import { OPERATOR_BRAND } from '@/theme/tokens';
 import type { RootScreenProps } from '@/navigation/types';
 
-const COLORS: Record<OperatorId, string> = { vodacom: '#E60000', movitel: '#F7A600', tmcel: '#0072BC' };
+const COLORS: Record<OperatorId, string> = { vodacom: OPERATOR_BRAND.vodacom.brand, movitel: OPERATOR_BRAND.movitel.brand, tmcel: OPERATOR_BRAND.tmcel.brand };
 
 export function SimScreen(_: RootScreenProps<'SettingsSim'>) {
   const settings = useSessionStore((s) => s.settings)!;
   const user = useSessionStore((s) => s.user)!;
   const update = useSessionStore((s) => s.updateSettings);
   const updateProfile = useSessionStore((s) => s.updateProfile);
-  const { catalog, loading, updatedAt, load } = useCatalogStore();
+  const { catalog, loading, error, updatedAt, load } = useCatalogStore();
   const [sims, setSims] = useState<DetectedSim[] | null>(null);
   useEffect(() => void getSimCards().then(setSims), []);
   // O utilizador liga o serviço nas Definições do Android; ao voltar, atualiza o estado.
@@ -58,7 +59,9 @@ export function SimScreen(_: RootScreenProps<'SettingsSim'>) {
       </ListGroup>
       {!HAS_NATIVE ? <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginHorizontal: 16, marginTop: -8, marginBottom: 8 }}>A deteção do cartão SIM existe na app Android.</Text> : null}
       <SectionHeader title="Catálogo de pacotes" />
-      <Card>
+      {!catalog && loading ? <LoadingBlock rows={1} /> : null}
+      {!catalog && !loading ? <ErrorState message={error ?? 'Catálogo indisponível.'} offline={!error} onRetry={() => void load(true)} /> : null}
+      {catalog ? <Card>
         <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
           <ExpressiveShape shape="cookie9" size={48} color="successContainer"><Icon name="cloudDone" color="onSuccessContainer" /></ExpressiveShape>
           <View style={{ flex: 1 }}>
@@ -70,7 +73,7 @@ export function SimScreen(_: RootScreenProps<'SettingsSim'>) {
           {catalog?.operators.map((o) => <Tag key={o.id} label={`${o.name} ${counts(o.id)}${o.official ? ' · oficial' : ' · por validar'}`} tone={o.official ? 'success' : 'warning'} />)}
         </View>
         <Button testID="cat-up" label={loading ? 'A verificar…' : 'Verificar atualizações'} icon="refresh" variant="tonal" fullWidth loading={loading} style={{ marginTop: 16 }} onPress={() => void refreshCatalog()} />
-      </Card>
+      </Card> : null}
       {sims && sims.length > 1 ? <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginHorizontal: 16, marginTop: -8, marginBottom: 8 }}>O Android só deixa medir o consumo do SIM de dados ativo; o consumo mostra a que SIM pertence cada medição.</Text> : null}
       <SectionHeader title="Códigos USSD" />
       {HAS_NATIVE ? (

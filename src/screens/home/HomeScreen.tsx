@@ -1,10 +1,11 @@
+import type { IconName } from '@/components/icons/Icon';
 import { SmsDetections, SmsPrompt } from '../sms/SmsDetections';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { metaOf, useAppMeta } from '@/native/appInfo';
-import { AppLogo, Avatar, Button, Card, EmptyState, Fab, Grid2, Icon, IconButton, KeyValue, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, ShapeIcon, StatusBanner, Tag, Text, Tile, Touchable, WavyRing } from '@/components';
+import { AppLogo, Avatar, Button, Card, EmptyState, Fab, Grid2, Icon, KeyValue, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, ShapeIcon, StatusBanner, Tag, Text, Tile, Touchable, WavyRing } from '@/components';
 import type { AppsUsage, Insight } from '@/api/types';
 import { countdown, fmt, relativeDay, DAY, HOUR } from '@/domain/format';
 import { appStyle } from '@/data/apps';
@@ -48,7 +49,6 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
   const top = <Text variant="titleLarge" color="primary" emphasized style={{ paddingLeft: 12 }}>DataSense</Text>;
   const topActions = (
     <>
-      <IconButton icon="search" accessibilityLabel="Perguntar" onPress={() => navigation.navigate('Ask')} />
       <Touchable testID="avatar" accessibilityRole="button" accessibilityLabel="Conta" onPress={() => navigation.navigate('Account')} style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }}>
         <Avatar name={user.name} />
       </Touchable>
@@ -75,7 +75,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
             <SectionHeader title="Para ti" action={<Button label="Ver tudo" size="small" variant="text" onPress={() => navigation.navigate('Insights')} style={{ height: 32 }} />} />
             <ListGroup>
               {insights.slice(0, 2).map((i) => (
-                <ListItem key={i.id} leading={<LeadingIcon name={(i.icon as never) ?? 'bulb'} tone={i.tone} />} title={i.title} subtitle={i.body} onPress={() => navigation.navigate('Insights')} />
+                <ListItem key={i.id} leading={<LeadingIcon name={(i.icon || 'bulb') as IconName} tone={i.tone} />} title={i.title} subtitle={i.body} onPress={() => navigation.navigate('Insights')} />
               ))}
             </ListGroup>
           </>
@@ -170,7 +170,6 @@ function ActiveContent({ onPlan, navigation, apps }: { onPlan: () => void; navig
       </Card>
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
         <Button testID="renew" label="Renovei agora" icon="refresh" variant="tonal" style={{ flex: 1 }} loading={renewing} onPress={async () => { setRenewing(true); await register(r.packageId, Date.now(), 'replace', 'renew'); setRenewing(false); }} />
-        <Button label="Outro" icon="add" variant="outlined" style={{ flex: 1 }} onPress={() => navigation.navigate('Catalog')} />
       </View>
       <Grid2>
         <Tile onPress={() => navigation.navigate('Behavior')}>

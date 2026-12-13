@@ -12,7 +12,7 @@ export type ColorScheme = {
   teal: string; tealContainer: string; onTealContainer: string;
   background: string; surfaceContainerLowest: string; surfaceContainerLow: string; surfaceContainer: string; surfaceContainerHigh: string; surfaceContainerHighest: string;
   onSurface: string; onSurfaceVariant: string; outline: string; outlineVariant: string;
-  inverseSurface: string; inverseOnSurface: string; inversePrimary: string; scrim: string;
+  inverseSurface: string; inverseOnSurface: string; inversePrimary: string; scrim: string; shadow: string;
 };
 
 export type ColorRole = keyof ColorScheme;
@@ -27,7 +27,7 @@ export const lightBase: ColorScheme = {
   teal: '#006A60', tealContainer: '#C2F0E8', onTealContainer: '#00201C',
   background: '#F1F3F9', surfaceContainerLowest: '#FFFFFF', surfaceContainerLow: '#F7F8FD', surfaceContainer: '#EBEEF4', surfaceContainerHigh: '#E5E8EE', surfaceContainerHighest: '#DFE2E8',
   onSurface: '#1A1B20', onSurfaceVariant: '#44474F', outline: '#74777F', outlineVariant: '#C4C6D0',
-  inverseSurface: '#2F3036', inverseOnSurface: '#F1F0F7', inversePrimary: '#ADC6FF', scrim: 'rgba(0,0,0,0.36)',
+  inverseSurface: '#2F3036', inverseOnSurface: '#F1F0F7', inversePrimary: '#ADC6FF', scrim: 'rgba(0,0,0,0.36)', shadow: '#000000',
 };
 
 export const darkBase: ColorScheme = {
@@ -40,7 +40,7 @@ export const darkBase: ColorScheme = {
   teal: '#80D5C8', tealContainer: '#005048', onTealContainer: '#A0F2E4',
   background: '#111318', surfaceContainerLowest: '#1E2126', surfaceContainerLow: '#191C20', surfaceContainer: '#24272D', surfaceContainerHigh: '#2B2E34', surfaceContainerHighest: '#34373D',
   onSurface: '#E2E2E9', onSurfaceVariant: '#C4C6D0', outline: '#8E9099', outlineVariant: '#44474F',
-  inverseSurface: '#E2E2E9', inverseOnSurface: '#2F3036', inversePrimary: '#0B57D0', scrim: 'rgba(0,0,0,0.55)',
+  inverseSurface: '#E2E2E9', inverseOnSurface: '#2F3036', inversePrimary: '#0B57D0', scrim: 'rgba(0,0,0,0.55)', shadow: '#000000',
 };
 
 type SeedRoles = Pick<ColorScheme, 'primary' | 'onPrimary' | 'primaryContainer' | 'onPrimaryContainer' | 'secondaryContainer' | 'onSecondaryContainer'>;

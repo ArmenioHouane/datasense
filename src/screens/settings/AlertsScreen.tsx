@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
-import { Button, Card, ExpressiveShape, Icon, LeadingIcon, ListGroup, ListItem, Scaffold, SectionHeader, Slider, Switch, Text, type IconName } from '@/components';
+import { Button, Card, LoadingBlock, ExpressiveShape, Icon, LeadingIcon, ListGroup, ListItem, Scaffold, SectionHeader, Slider, Switch, Text, type IconName } from '@/components';
 import type { Settings } from '@/api/types';
 import { useActiveRecord, useGb } from '@/hooks';
 import { usePackage } from '@/store/catalog';
@@ -31,6 +31,12 @@ const ROWS: Record<string, { key: AlertKey; icon: IconName; title: string; body:
 };
 
 export function AlertsScreen(_: RootScreenProps<'SettingsAlerts'>) {
+  const loaded = useSessionStore((s) => !!s.settings);
+  if (!loaded) return <Scaffold back title="Notificações e alertas" largeTitle="Alertas"><LoadingBlock rows={4} /></Scaffold>;
+  return <AlertsContent />;
+}
+
+function AlertsContent() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const gb = useGb();
@@ -82,7 +88,7 @@ export function AlertsScreen(_: RootScreenProps<'SettingsAlerts'>) {
         <Button testID="test-notif" label="Enviar notificação de teste" icon="notificationsActive" variant="tonal" fullWidth onPress={() => void test()} />
         {!HAS_NATIVE ? <Text variant="bodySmall" color="onSurfaceVariant" align="center" style={{ marginTop: 10 }}>Pré-visualização: as notificações reais existem na app Android.</Text> : null}
       </Scaffold>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 10, right: 10, top: 0, transform: [{ translateY: headsUp }], backgroundColor: colors.surfaceContainerHigh, borderRadius: 24, padding: 14, paddingHorizontal: 16, flexDirection: 'row', gap: 12, elevation: 8, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 14 }}>
+      <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 10, right: 10, top: 0, transform: [{ translateY: headsUp }], backgroundColor: colors.surfaceContainerHigh, borderRadius: 24, padding: 14, paddingHorizontal: 16, flexDirection: 'row', gap: 12, elevation: 8, shadowColor: colors.shadow, shadowOpacity: 0.25, shadowRadius: 14 }}>
         <ExpressiveShape shape="cookie9" size={36} color="primary"><Icon name="data" filled size={20} color={colors.onPrimary} /></ExpressiveShape>
         <View style={{ flex: 1 }}>
           <Text variant="bodySmall" color="onSurfaceVariant">DataSense · agora</Text>
