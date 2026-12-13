@@ -1,0 +1,33 @@
+# Relay do assistente de IA no Render (Blueprint). Guia: docs/RELAY-RENDER.md
+#
+# Em Render › New › Blueprint, escolhe este repositório. O Render pede o valor de KILO_API_KEY
+# (nunca vai para o repositório). O serviço só fica ligado nas horas definidas em
+# .github/workflows/relay-schedule.yml (liga/desliga pela API do Render).
+services:
+  - type: web
+    name: datasense-relay
+    runtime: docker
+    plan: free
+    region: frankfurt # a mais próxima de Moçambique entre as do plano gratuito
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /health
+    autoDeployTrigger: commit # novo deploy a cada commit em main
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Segredo das sessões do servidor (obrigatório em produção); o Render gera um valor aleatório.
+      - key: AUTH_SECRET
+        generateValue: true
+      # Chave do Kilo Gateway. Pedida no primeiro deploy e guardada só no Render. Expira em ~30 dias.
+      - key: KILO_API_KEY
+        sync: false
+      # A app em modo local não tem conta: identifica-se por um id de instalação, com limites.
+      - key: ASSISTANT_ANON
+        value: "1"
+      - key: ASSISTANT_DAILY_LIMIT
+        value: "30"
+      - key: ASSISTANT_ANON_IP_DAILY_LIMIT
+        value: "60"
+      - key: ASSISTANT_GLOBAL_DAILY_LIMIT
+        value: "500"

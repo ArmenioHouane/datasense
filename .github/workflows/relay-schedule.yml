@@ -1,0 +1,63 @@
+# Liga e desliga o relay do assistente (Render) em horas definidas, para só estar ativo quando é preciso.
+# Fora da janela o serviço fica suspenso: a app recebe um erro e usa o "Perguntar" clássico.
+#
+# HORAS (editáveis): os dois `cron` abaixo estão em UTC. Moçambique é UTC+2, por isso
+#   liga  às 05:00 UTC = 07:00 em Maputo
+#   desliga às 18:00 UTC = 20:00 em Maputo
+# Para mudar a janela, altera a hora de cada cron (e a comparação no passo "Decidir").
+# Também se pode ligar/desligar à mão em Actions › Relay (horário) › Run workflow.
+#
+# Fica inerte até configurares: secret RENDER_API_KEY e variável RENDER_SERVICE_ID (srv-...).
+name: Relay (horário)
+
+on:
+  schedule:
+    - cron: '0 5 * * *'   # liga
+    - cron: '0 18 * * *'  # desliga
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'O que fazer ao relay'
+        required: true
+        type: choice
+        options: [resume, suspend, status]
+
+permissions: {}
+
+jobs:
+  toggle:
+    name: Ligar/desligar o relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.RENDER_SERVICE_ID != '' }}
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+    steps:
+      - name: Decidir
+        id: decide
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "action=${{ inputs.action }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "0 5 * * *" ]; then
+            echo "action=resume" >> "$GITHUB_OUTPUT"
+          else
+            echo "action=suspend" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Chamar a API do Render
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_API_KEY:-}" ]; then echo "::error::Falta o secret RENDER_API_KEY"; exit 1; fi
+          api() { curl -sS -H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json" "$@"; }
+          state() { api "https://api.render.com/v1/services/$SERVICE_ID" | sed -n 's/.*"suspended":"\([a-z_]*\)".*/\1/p'; }
+          before="$(state)"
+          echo "Estado atual: ${before:-desconhecido}"
+          case "${{ steps.decide.outputs.action }}" in
+            resume)
+              if [ "$before" = "suspended" ]; then api -X POST "https://api.render.com/v1/services/$SERVICE_ID/resume" -o /dev/null -w "resume: HTTP %{http_code}\n"; else echo "já está ligado"; fi ;;
+            suspend)
+              if [ "$before" != "suspended" ]; then api -X POST "https://api.render.com/v1/services/$SERVICE_ID/suspend" -o /dev/null -w "suspend: HTTP %{http_code}\n"; else echo "já está desligado"; fi ;;
+            status) ;;
+          esac
+          echo "Estado final: $(state)" | tee -a "$GITHUB_STEP_SUMMARY"
