@@ -66,3 +66,74 @@ test('alertas: plano, silêncio, deduplicação, sem permissão', () => {
   assert.equal(snoozeTime(T(2026, 12, 10, 22, 30)), T(2026, 12, 10, 23, 30));
   assert.equal(shouldWarnLowBalance(1.2, 6.5, 20, null, 0), true);
 });
+
+import { validateCatalog, mergeCatalog, isNewerOrEqual, loadRemoteCatalog, type RemoteCache } from '../api/remoteCatalog';
+import type { Catalog } from '../api/types';
+
+const BASE = CATALOG as unknown as Catalog;
+const clone = (): Catalog => JSON.parse(JSON.stringify(BASE));
+
+test('catálogo remoto: validação estrita', () => {
+  assert.ok(validateCatalog(clone()));
+  const bad = (f: (c: Catalog) => void) => { const c = clone(); f(c); return validateCatalog(c); };
+  assert.equal(bad((c) => { c.packages[0]!.price = 0; }), null);
+  assert.equal(bad((c) => { c.packages[0]!.gb = -1; }), null);
+  assert.equal(bad((c) => { (c.packages[0] as any).price = '5'; }), null);
+  assert.equal(bad((c) => { c.packages[1]!.id = c.packages[0]!.id; }), null);
+  assert.equal(bad((c) => { (c.packages[0] as any).operator = 'x'; }), null);
+  assert.equal(bad((c) => { c.packages = []; }), null);
+  assert.equal(bad((c) => { c.packages = Array.from({ length: 501 }, (_, i) => ({ ...c.packages[0]!, id: 'v-' + i })); }), null);
+  assert.equal(validateCatalog(null), null);
+  assert.equal(validateCatalog({ version: '1' }), null);
+});
+
+test('catálogo remoto: versão e junção', () => {
+  assert.ok(!isNewerOrEqual('2020-01-01', '2026-12-11'));
+  assert.ok(isNewerOrEqual('2026-12-11', '2026-12-11'));
+  const r = clone();
+  r.version = '2027-01-01';
+  const first = r.packages[0]!;
+  first.price += 1;
+  r.packages.push({ ...first, id: 'v-novo', name: 'Novo' });
+  const gone = r.packages.splice(1, 1)[0]!;
+  const full = mergeCatalog(BASE, r, false);
+  assert.equal(full.packages.find((p) => p.id === first.id)!.price, first.price);
+  assert.ok(full.packages.find((p) => p.id === 'v-novo'));
+  assert.equal(full.packages.find((p) => p.id === gone.id)!.retired, true);
+  const restricted = mergeCatalog(BASE, r, true);
+  assert.ok(!restricted.packages.find((p) => p.id === 'v-novo'));
+  assert.equal(restricted.packages.length, BASE.packages.length);
+});
+
+test('catálogo remoto: fetch com ETag, 1x/dia e falhas silenciosas', async () => {
+  const good = clone();
+  good.version = '2027-01-01';
+  let store: RemoteCache | null = null;
+  const calls: (HeadersInit | undefined)[] = [];
+  let mode: 'ok' | '304' | 'bad' | 'throw' = 'ok';
+  const fetchImpl = (async (_u: string, init?: RequestInit) => {
+    calls.push(init?.headers);
+    if (mode === 'throw') throw new Error('net');
+    if (mode === '304') return new Response(null, { status: 304 });
+    return new Response(mode === 'bad' ? '{"x":1}' : JSON.stringify(good), { status: 200, headers: { etag: '"v1"' } });
+  }) as unknown as typeof fetch;
+  let t = 1_000_000;
+  const d = { url: 'https://x.test/c.json', load: async () => store, save: async (c: RemoteCache) => { store = c; }, fetchImpl, now: () => t };
+  assert.equal(await loadRemoteCatalog({ ...d, url: 'http://x.test/c.json' }), null);
+  assert.equal(await loadRemoteCatalog({ ...d, url: undefined }), null);
+  assert.equal((await loadRemoteCatalog(d))!.version, '2027-01-01');
+  assert.equal(calls.length, 1);
+  await loadRemoteCatalog(d);
+  assert.equal(calls.length, 1, 'dentro de 24 h não vai à rede');
+  t += 25 * 3600 * 1000;
+  mode = '304';
+  assert.equal((await loadRemoteCatalog(d))!.version, '2027-01-01');
+  assert.deepEqual(calls[1], { 'if-none-match': '"v1"' });
+  t += 25 * 3600 * 1000;
+  mode = 'bad';
+  assert.equal((await loadRemoteCatalog(d))!.version, '2027-01-01', 'formato inválido → cache');
+  mode = 'throw';
+  assert.equal((await loadRemoteCatalog(d, { force: true }))!.version, '2027-01-01', 'rede em baixo → cache');
+  store = null;
+  assert.equal(await loadRemoteCatalog(d), null);
+});

@@ -300,6 +300,17 @@ for (const r of RETIRED) {
   if (!PACKAGES.has(p.id)) PACKAGES.set(p.id, p);
 }
 
+/**
+ * Modo local (API dentro da app): aplica um catálogo remoto JÁ validado por cima de PACKAGES, em runtime.
+ * Só acrescenta/atualiza (nunca apaga — registos antigos têm de continuar legíveis) e ignora operadoras desconhecidas.
+ */
+export function applyCatalogOverride(packages: DataPackage[]): void {
+  for (const p of packages) {
+    if (!isOperator(p.operator) || typeof p.id !== 'string' || !p.id) continue;
+    PACKAGES.set(p.id, p);
+  }
+}
+
 /** Pacotes que podem ser registados (exclui retirados). */
 export function sellable(p: DataPackage | undefined): p is DataPackage {
   return !!p && !p.retired;

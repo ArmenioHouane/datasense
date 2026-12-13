@@ -1,7 +1,32 @@
 import { create } from 'zustand';
 import type { Catalog, DataPackage, Operator, OperatorId } from '../api/types';
 import { api } from '../rn/api';
-import { catalogCache } from '../rn/storage';
+import { catalogCache, readJson, writeJson } from '../rn/storage';
+import { isLocalUrl, getApiUrl } from '../rn/server';
+import { isNewerOrEqual, loadRemoteCatalog, mergeCatalog, type RemoteCache } from '../api/remoteCatalog';
+import { applyCatalogOverride } from '../../server/src/domain/catalog';
+
+/** Último catálogo base (embutido/servidor), sem o remoto por cima. */
+let base: Catalog | null = null;
+const REMOTE_KEY = 'ds.catalog.remote.v1';
+
+/** Catálogo remoto opcional (EXPO_PUBLIC_CATALOG_URL) por cima do base; qualquer falha → base. */
+async function withRemote(base: Catalog, force?: boolean): Promise<Catalog> {
+  try {
+    const remote = await loadRemoteCatalog(
+      { url: process.env.EXPO_PUBLIC_CATALOG_URL, load: () => readJson<RemoteCache>(REMOTE_KEY), save: (c) => writeJson(REMOTE_KEY, c) },
+      { force },
+    );
+    if (!remote || !isNewerOrEqual(remote.version, base.version)) return base;
+    const local = isLocalUrl(getApiUrl());
+    const merged = mergeCatalog(base, remote, !local);
+    // Modo local: a API embutida valida packageId contra o seu PACKAGES — alimenta-o com o catálogo validado.
+    if (local) applyCatalogOverride(merged.packages);
+    return merged;
+  } catch {
+    return base;
+  }
+}
 
 type S = {
   catalog: Catalog | null;
@@ -21,17 +46,25 @@ export const useCatalogStore = create<S>()((set, get) => ({
     if (get().loading) return null;
     set({ loading: true, error: null });
     try {
-      const cached = get().catalog ? null : await catalogCache.load();
-      if (cached) set({ catalog: cached.catalog });
-      const etag = force || !get().catalog ? (cached?.etag ?? undefined) : `"${get().catalog!.version}"`;
-      const fresh = await api.catalog(etag);
+      if (!base) {
+        const cached = await catalogCache.load();
+        if (cached) {
+          base = cached.catalog;
+          set({ catalog: await withRemote(base, force) });
+        }
+      }
+      // O ETag é sempre o da versão base (a mesclada com o remoto tem outra versão).
+      const fresh = await api.catalog(base ? `"${base.version}"` : undefined);
       if (fresh) {
-        set({ catalog: fresh, updatedAt: Date.now() });
+        base = fresh;
         await catalogCache.save({ etag: `"${fresh.version}"`, catalog: fresh });
+        set({ catalog: await withRemote(fresh, force), updatedAt: Date.now() });
         return { changed: true };
       }
-      set({ updatedAt: Date.now() });
-      return { changed: false };
+      const prev = get().catalog;
+      const next = base ? await withRemote(base, force) : prev;
+      set({ catalog: next, updatedAt: Date.now() });
+      return { changed: next?.version !== prev?.version };
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'Erro ao carregar o catálogo' });
       return null;
