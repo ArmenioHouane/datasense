@@ -25,10 +25,12 @@ type Props = {
   /** Puxar para atualizar. */
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** Para rolar por código (ex.: conversa até ao fim). */
+  scrollRef?: React.RefObject<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>;
 };
 
 /** Ecrã com top app bar M3 que ganha fundo/título ao fazer scroll. */
-export function Scaffold({ title, largeTitle, subtitle, back = false, onBack, leading, actions, fixedTitle, children, overlay, bottomInset = 24, contentStyle, scrollProps, background, onScrollY, refreshing, onRefresh }: Props) {
+export function Scaffold({ title, largeTitle, subtitle, back = false, onBack, leading, actions, fixedTitle, children, overlay, bottomInset = 24, contentStyle, scrollProps, background, onScrollY, refreshing, onRefresh, scrollRef }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const nav = useNavigation();
@@ -52,6 +54,7 @@ export function Scaffold({ title, largeTitle, subtitle, back = false, onBack, le
       </View>
       <Animated.ScrollView
         {...scrollProps}
+        ref={scrollRef as never}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[colors.primary]} progressBackgroundColor={colors.surfaceContainerHigh} /> : undefined}

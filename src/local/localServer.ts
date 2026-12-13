@@ -23,6 +23,13 @@ export function localConfig(now: () => number = () => Date.now()): Config {
     refreshTtl: 3650 * 24 * 3600,
     corsOrigins: [],
     env: 'development',
+    kiloApiKey: '',
+    kiloBaseUrl: '',
+    assistantModels: [],
+    assistantDailyLimit: 0,
+    assistantAnon: false,
+    assistantAnonIpDailyLimit: 0,
+    assistantGlobalDailyLimit: 0,
     now,
   };
 }
@@ -59,6 +66,7 @@ export function createLocalServer(db: DB, cfg: Config): LocalFetch {
   meRoutes(router, db, cfg);
   recordRoutes(router, db, cfg);
   dataRoutes(router, db, cfg);
+  diagnosticsRoutes(router, cfg, () => undefined); // sem registo: na app o diagnóstico nunca sai do dispositivo
 
   const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...extra } });
@@ -66,7 +74,6 @@ export function createLocalServer(db: DB, cfg: Config): LocalFetch {
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase();
     const rest = input.replace(/^[a-z]+:\/\/[^/?#]*/i, '');
-  diagnosticsRoutes(router, cfg, () => undefined); // sem registo: na app o diagnóstico nunca sai do dispositivo
     const qi = rest.indexOf('?');
     let path = qi < 0 ? rest : rest.slice(0, qi);
     if (path.length > 1) path = path.replace(/\/+$/, '');
@@ -102,6 +109,8 @@ export function createLocalServer(db: DB, cfg: Config): LocalFetch {
       }
       const out: Result = await m.route.handler(ctx);
       const status = out.status ?? 200;
+      // Streaming SSE não é suportado no servidor local (o assistente está desligado aqui).
+      if (out.sse) return json(501, { error: { code: 'NOT_IMPLEMENTED', message: 'Streaming indisponível em modo local.', requestId: 'local' } });
       if (out.raw !== undefined) return new Response(out.raw, { status, headers: out.headers });
       if (out.body === undefined || status === 204 || status === 304) return new Response(null, { status, headers: out.headers });
       return json(status, out.body, out.headers);

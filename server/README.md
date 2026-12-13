@@ -23,8 +23,30 @@ Docker: `docker build -t datasense-api . && docker run -p 8080:8080 -v ds-data:/
 | `DB_PATH` | Não | Usar um volume persistente e fazer cópias de segurança do ficheiro |
 | `PORT`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `CORS_ORIGINS` | Não | Ver `.env.example` |
 
+### Assistente (relay para o Kilo Gateway)
+
+`POST /v1/assistant` fala com o Kilo Gateway (API compatível com OpenAI, com streaming SSE). Sem `KILO_API_KEY` o assistente responde 503 `ASSISTANT_DISABLED`.
+
+| Variável | Por omissão | Nota |
+|---|---|---|
+| `KILO_API_KEY` | vazia (assistente desligado) | Só no servidor. **A chave é um JWT que expira em ~30 dias**: um 401 do Kilo significa chave inválida/expirada e o assistente passa a responder `ASSISTANT_DISABLED` até ser renovada |
+| `KILO_BASE_URL` | `https://ai-gateway.kilo.ai/api/v1` | |
+| `ASSISTANT_MODELS` | `meta/muse-ember-1.1:free,nvidia/nemotron-3.5-super-vl:free,kilo-auto/free` | Cadeia separada por vírgulas; se um modelo falha antes de enviar texto, passa-se ao seguinte. O `nemotron-3.5-super-vl` não suporta streaming (é pedido com `stream:false`) |
+| `ASSISTANT_DAILY_LIMIT` | `30` | Perguntas por dia por utilizador (ou por instalação, no modo anónimo) |
+| `ASSISTANT_ANON` | desligado (`1` liga) | Aceita pedidos sem sessão com o cabeçalho `X-Install-Id` (8–64 caracteres `A-Za-z0-9-`) |
+| `ASSISTANT_ANON_IP_DAILY_LIMIT` | `60` | Limite diário por IP (só anónimos) |
+| `ASSISTANT_GLOBAL_DAILY_LIMIT` | `2000` | Limite diário global (só anónimos) |
+
+Privacidade: o servidor nunca regista o conteúdo das mensagens nem das respostas, nem a chave; só modelo, tokens, tempos e estados. Mas os **modelos gratuitos podem guardar/usar os prompts** (em especial `kilo-auto/free`, que pode registar prompts): a política de privacidade da app deve dizê-lo e a app não deve enviar dados pessoais. Os contadores de quota são em memória (reiniciam com o processo).
+
 Em produção: servir atrás de HTTPS (proxy/load balancer). O limite por IP é em memória — com várias
 instâncias, colocar o limite no proxy.
+
+### Desenvolvimento atrás de proxy corporativo
+
+O `fetch` do Node ignora `HTTPS_PROXY` por omissão (o `curl` não). Para o relay chegar ao Kilo a partir de uma rede
+assim, usa **Node ≥ 22.21 (ou 24)** e arranca com `NODE_USE_ENV_PROXY=1` (e, se o proxy inspeciona TLS,
+`NODE_USE_SYSTEM_CA=1`). Em produção, num servidor com acesso direto à internet, nada disto é preciso.
 
 ## Endpoints
 

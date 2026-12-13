@@ -11,6 +11,8 @@ import { recordRoutes } from './routes/records.ts';
 import { dataRoutes } from './routes/data.ts';
 import { diagnosticsRoutes } from './routes/diagnostics.ts';
 import { backupRoutes } from './routes/backup.ts';
+import { assistantRoutes } from './routes/assistant.ts';
+import type { LlmClient } from './assistant/kilo.ts';
 
 export type Logger = (line: Record<string, unknown>) => void;
 
@@ -39,7 +41,9 @@ function rateLimiter(max: number, windowMs: number, now: () => number) {
   };
 }
 
-export function createApp(cfg: Config, db: DB, log: Logger = (l) => console.log(JSON.stringify(l))) {
+export type AppDeps = { assistantClient?: LlmClient };
+
+export function createApp(cfg: Config, db: DB, log: Logger = (l) => console.log(JSON.stringify(l)), deps: AppDeps = {}) {
   const router = new Router();
   router.add('GET', '/health', () => {
     db.prepare('SELECT 1').get();
@@ -49,19 +53,20 @@ export function createApp(cfg: Config, db: DB, log: Logger = (l) => console.log(
   meRoutes(router, db, cfg);
   recordRoutes(router, db, cfg);
   dataRoutes(router, db, cfg);
+  diagnosticsRoutes(router, cfg, log);
+  backupRoutes(router, db, cfg);
+  assistantRoutes(router, cfg, db, log, deps.assistantClient);
   const allow = rateLimiter(cfg.env === 'test' ? 100_000 : 300, 60_000, cfg.now);
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const started = Date.now();
-  backupRoutes(router, db, cfg);
     const requestId = randomUUID();
-  diagnosticsRoutes(router, cfg, log);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const ip = (req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
     const origin = req.headers.origin;
     const headers: Record<string, string> = { ...SECURITY_HEADERS, 'x-request-id': requestId };
     if (origin && cfg.corsOrigins.includes(origin)) {
-      Object.assign(headers, { 'access-control-allow-origin': origin, vary: 'Origin', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, if-none-match', 'access-control-expose-headers': 'etag, x-request-id', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE', 'access-control-max-age': '600' });
+      Object.assign(headers, { 'access-control-allow-origin': origin, vary: 'Origin', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, if-none-match, x-install-id', 'access-control-expose-headers': 'etag, x-request-id', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE', 'access-control-max-age': '600' });
     }
     let status = 500;
     let userId: string | undefined;
@@ -89,7 +94,30 @@ export function createApp(cfg: Config, db: DB, log: Logger = (l) => console.log(
       const out: Result = await m.route.handler(ctx);
       status = out.status ?? 200;
       Object.assign(headers, out.headers);
-      if (out.raw !== undefined) {
+      if (out.sse) {
+        const ac = new AbortController();
+        res.on('close', () => ac.abort());
+        res.writeHead(status, { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
+        let lastWrite = Date.now();
+        const write = (chunk: string) => {
+          if (res.writableEnded || res.destroyed) return;
+          lastWrite = Date.now();
+          res.write(chunk);
+        };
+        const emit = (event: string, data: unknown) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        const ping = setInterval(() => {
+          if (Date.now() - lastWrite >= 15_000) write(': ping\n\n');
+        }, 5_000);
+        try {
+          await out.sse(emit, ac.signal);
+        } catch (e) {
+          log({ level: 'error', requestId, error: (e as Error).stack ?? String(e) });
+          emit('error', { code: 'ASSISTANT_UNAVAILABLE', message: 'O assistente não conseguiu responder agora. Tenta novamente daqui a pouco.' });
+        } finally {
+          clearInterval(ping);
+          if (!res.writableEnded) res.end();
+        }
+      } else if (out.raw !== undefined) {
         res.writeHead(status, headers).end(out.raw);
       } else if (out.body === undefined || status === 204 || status === 304) {
         res.writeHead(status, headers).end();
@@ -112,8 +140,8 @@ export function createApp(cfg: Config, db: DB, log: Logger = (l) => console.log(
   return { router, handle };
 }
 
-export function startServer(cfg: Config, db: DB, log?: Logger): Promise<Server> {
-  const app = createApp(cfg, db, log);
+export function startServer(cfg: Config, db: DB, log?: Logger, deps?: AppDeps): Promise<Server> {
+  const app = createApp(cfg, db, log, deps);
   const server = createServer((req, res) => void app.handle(req, res));
   server.headersTimeout = 15_000;
   server.requestTimeout = 30_000;

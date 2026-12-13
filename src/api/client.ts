@@ -36,7 +36,7 @@ export type ClientOptions = {
   sleep?: (ms: number) => Promise<void>;
 };
 
-type Req = { method?: string; body?: unknown; query?: Record<string, string | number | undefined>; auth?: boolean; idempotencyKey?: string; signal?: AbortSignal; raw?: boolean; headers?: Record<string, string> };
+type Req = { method?: string; body?: unknown; query?: Record<string, string | number | undefined>; auth?: boolean; idempotencyKey?: string; signal?: AbortSignal; timeoutMs?: number; raw?: boolean; headers?: Record<string, string> };
 
 const SAFE = new Set(['GET', 'HEAD']);
 
@@ -66,7 +66,7 @@ export function createClient(o: ClientOptions) {
     if (r.idempotencyKey) headers['idempotency-key'] = r.idempotencyKey;
     if (r.body !== undefined) headers['content-type'] = 'application/json';
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs);
+    const timer = setTimeout(() => ctrl.abort(new Error('timeout')), r.timeoutMs ?? timeoutMs);
     const onAbort = () => ctrl.abort(r.signal?.reason);
     r.signal?.addEventListener('abort', onAbort);
     try {
@@ -154,7 +154,26 @@ export function createClient(o: ClientOptions) {
     throw lastErr!;
   }
 
-  return { request, refresh };
+  /**
+   * Access token válido para pedidos fora do `request` (ex.: streaming SSE). Renova se estiver a expirar.
+   * `stale`: token que acabou de receber 401 — devolve o atual se outro pedido já o renovou, senão renova.
+   */
+  async function accessToken(stale?: string): Promise<string> {
+    const tokens = await o.tokens.get();
+    if (!tokens) throw new ApiError(401, 'UNAUTHORIZED', 'Inicia sessão para continuar');
+    if (stale !== undefined) {
+      if (tokens.accessToken !== stale) return tokens.accessToken;
+      const t = await refresh();
+      if (!t) throw new ApiError(401, 'SESSION_EXPIRED', 'A sessão terminou. Inicia sessão novamente.');
+      return t.accessToken;
+    }
+    if (tokens.accessExpiresAt - Date.now() < 30_000) return ((await refresh()) ?? tokens).accessToken;
+    return tokens.accessToken;
+  }
+
+  const currentBaseUrl = () => (typeof o.baseUrl === 'function' ? o.baseUrl() : o.baseUrl);
+
+  return { request, refresh, accessToken, baseUrl: currentBaseUrl };
 }
 
 export type Client = ReturnType<typeof createClient>;

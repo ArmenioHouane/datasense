@@ -1,10 +1,12 @@
 import type { Client } from './client.ts';
+import type { AssistantRequest, AssistantResponse } from '../assistant/types.ts';
 import type {
   Answer, AppsUsage, Catalog, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, RecordSource, RegisterMode, Session, Settings, Tokens, UsageBucket, UsageOverview, User,
 } from './types.ts';
 
-/** Todas as chamadas da app, tipadas. */
 type RestoreCounts = { received: number; imported: number; skipped: number };
+
+/** Todas as chamadas da app, tipadas. */
 export function endpoints(c: Client) {
   const { request } = c;
   return {
@@ -24,11 +26,11 @@ export function endpoints(c: Client) {
       deleteData: () => request<void>('/v1/me/data', { method: 'DELETE' }),
       deleteAccount: (password: string) => request<void>('/v1/me', { method: 'DELETE', body: { password } }),
       exportCsv: () => request<string>('/v1/me/export.csv', { raw: true }),
-      feedback: (kind: 'idea' | 'bug' | 'prices' | 'other', message: string, appVersion: string) => request<{ ok: true }>('/v1/feedback', { method: 'POST', body: { kind, message, appVersion } }),
-    },
       backup: () => request<Record<string, unknown>>('/v1/me/backup'),
       restore: (backup: Record<string, unknown>) =>
         request<{ records: RestoreCounts; readings: RestoreCounts; usageDaily: RestoreCounts; settingsApplied: boolean }>('/v1/me/restore', { method: 'POST', body: backup }),
+      feedback: (kind: 'idea' | 'bug' | 'prices' | 'other', message: string, appVersion: string) => request<{ ok: true }>('/v1/feedback', { method: 'POST', body: { kind, message, appVersion } }),
+    },
     catalog: (etag?: string) => request<Catalog | undefined>('/v1/catalog', { auth: false, headers: etag ? { 'if-none-match': etag } : {} }),
     records: {
       list: (status: HistoryFilter = 'all') => request<RecordList>('/v1/records', { query: { status } }),
@@ -52,6 +54,8 @@ export function endpoints(c: Client) {
       list: () => request<{ insights: Insight[] }>('/v1/insights'),
       ideal: (operator?: OperatorId) => request<{ need: Need | null; options: PlanOption[] }>('/v1/insights/ideal', { query: { operator } }),
       ask: (question: string) => request<Answer>('/v1/ask', { method: 'POST', body: { question } }),
+      /** Assistente com tools executadas no telemóvel (stateless). 503 ASSISTANT_DISABLED → usar `ask`. */
+      assistant: (b: AssistantRequest, signal?: AbortSignal) => request<AssistantResponse>('/v1/assistant', { method: 'POST', body: b, signal, timeoutMs: 70_000 }),
     },
   };
 }

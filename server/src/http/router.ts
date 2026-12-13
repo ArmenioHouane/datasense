@@ -13,7 +13,9 @@ export type Ctx = {
   sessionId?: string;
 };
 
-export type Result = { status?: number; body?: unknown; headers?: Record<string, string>; raw?: string };
+/** `sse`: resposta em streaming (text/event-stream); o servidor escreve os cabeçalhos e fecha no fim. */
+export type SseFn = (emit: (event: string, data: unknown) => void, signal: AbortSignal) => Promise<void>;
+export type Result = { status?: number; body?: unknown; headers?: Record<string, string>; raw?: string; sse?: SseFn };
 type Handler = (c: Ctx) => Result | Promise<Result>;
 type Route = { method: string; re: RegExp; keys: string[]; auth: boolean; handler: Handler };
 
