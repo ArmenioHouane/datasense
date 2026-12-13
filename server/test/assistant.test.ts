@@ -372,7 +372,10 @@ async function fakeKilo(handler: (body: any, headers: Record<string, any>) => { 
           res.writeHead(out.status ?? 200, { 'content-type': 'text/event-stream' });
           let i = 0;
           const next = () => {
-            if (i >= out.sse!.length) return res.end();
+            if (i >= out.sse!.length) {
+              res.end();
+              return;
+            }
             res.write(out.sse![i++]);
             setTimeout(next, 3);
           };
