@@ -2,4 +2,7 @@
 <resources>
   <string name="datasense_ussd_service_label">DataSense · USSD</string>
   <string name="datasense_ussd_service_description">Permite ao DataSense ler a resposta da operadora quando consultas o saldo por USSD, sem sair da app. Só lê o ecrã do telefone durante uma consulta iniciada por ti e nunca guarda nem envia o conteúdo sem a tua confirmação.</string>
+  <string name="datasense_widget_name">DataSense</string>
+  <string name="datasense_widget_description">Consumo de dados de hoje</string>
+  <string name="datasense_widget_empty">Abre o DataSense para começar</string>
 </resources>

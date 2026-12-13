@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/datasense_widget_description"
+  android:initialLayout="@layout/datasense_widget"
+  android:minHeight="40dp"
+  android:minWidth="110dp"
+  android:previewLayout="@layout/datasense_widget"
+  android:resizeMode="horizontal|vertical"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen" />

@@ -29,8 +29,9 @@ internal class HourlyByApp(private val context: Context) {
       ?: throw IllegalStateException("NetworkStatsManager indisponível")
 
   fun query(from: Long, to: Long, now: Long = System.currentTimeMillis()): List<Map<String, Any?>> {
-    val sim = Telephony(context).dataSimSlot()
-    return network(MOBILE, "mobile", from, to, now, sim) + network(WIFI, "wifi", from, to, now, 0)
+    val timeline = SimTimeline(context)
+    timeline.observe(now, Telephony(context).dataSimSlot())
+    return network(MOBILE, "mobile", from, to, now, timeline) + network(WIFI, "wifi", from, to, now, null)
   }
 
   /** Totais do aparelho no período (o que as Definições › Rede mostram), para conciliar com a soma por app. */
@@ -42,7 +43,7 @@ internal class HourlyByApp(private val context: Context) {
     return mapOf("mobileBytes" to total(MOBILE), "wifiBytes" to total(WIFI))
   }
 
-  private fun network(type: Int, net: String, from: Long, to: Long, now: Long, sim: Int): List<Map<String, Any?>> {
+  private fun network(type: Int, net: String, from: Long, to: Long, now: Long, simAt: SimTimeline?): List<Map<String, Any?>> {
     val first = from - Math.floorMod(from, CHUNK)
     val last = minOf(to, now + CHUNK)
     val out = ArrayList<Map<String, Any?>>()
@@ -59,6 +60,7 @@ internal class HourlyByApp(private val context: Context) {
             val fg = Math.round(v[0] * share)
             val bg = Math.round(v[1] * share)
             if (fg + bg <= 0) continue
+            val sim = simAt?.slotAt(h) ?: 0
             out.add(mapOf("hour" to h.toDouble(), "packageName" to pkg, "label" to label, "fgBytes" to fg.toDouble(), "bgBytes" to bg.toDouble(), "net" to net, "sim" to sim))
           }
         }

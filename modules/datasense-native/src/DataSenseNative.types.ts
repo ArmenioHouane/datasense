@@ -18,3 +18,13 @@ export type DataSenseErrorCode = 'ERR_USAGE_ACCESS' | 'ERR_PERMISSION' | 'ERR_US
 
 /** SMS da caixa de entrada (id do fornecedor de conteúdos, remetente, texto, data em ms). */
 export type NativeSms = { id: number; sender: string | null; body: string | null; date: number };
+
+/** Resumo mantido pelo trabalho periódico em segundo plano (bytes móveis). `lastError` != null: a última execução falhou (os valores são da última boa). */
+export type NativeSnapshot = {
+  updatedAt: number;
+  lastRunAt: number;
+  lastError: string | null;
+  mobileBytesToday: number;
+  mobileBytesLast24h: number;
+  topApps: { pkg: string; label: string; bytes: number }[];
+};

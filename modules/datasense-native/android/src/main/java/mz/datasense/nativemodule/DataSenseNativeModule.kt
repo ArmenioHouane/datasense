@@ -44,6 +44,24 @@ class DataSenseNativeModule : Module() {
       HourlyByApp(context).deviceTotals(from.toLong(), to.toLong())
     }
 
+    /** Resumo periódico em segundo plano (WorkManager, 15 min). */
+    Function("scheduleBackgroundSync") {
+      UsageSnapshotWorker.schedule(context)
+    }
+
+    Function("cancelBackgroundSync") {
+      UsageSnapshotWorker.cancel(context)
+    }
+
+    Function("getSnapshot") {
+      UsageSnapshotWorker.snapshot(context)
+    }
+
+    /** Abre as definições de otimização de bateria (OEMs que matam tarefas em segundo plano). */
+    Function("openBatterySettings") {
+      UsageSnapshotWorker.openBatterySettings(context)
+    }
+
     /** Guarda um ficheiro (base64) em Transferências; devolve o URI. */
     AsyncFunction("saveFile") { name: String, mime: String, base64: String ->
       try {

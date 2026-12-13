@@ -29,5 +29,15 @@
       </intent-filter>
       <meta-data android:name="android.accessibilityservice" android:resource="@xml/datasense_ussd_service" />
     </service>
+    <!-- Widget 2x1 do ecrã inicial: lê o resumo gravado pelo UsageSnapshotWorker. -->
+    <receiver
+      android:name="mz.datasense.nativemodule.DataSenseWidgetProvider"
+      android:exported="true"
+      android:label="@string/datasense_widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/datasense_widget_info" />
+    </receiver>
   </application>
 </manifest>

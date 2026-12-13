@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { NavigationContainerRef } from '@react-navigation/native';
 import { useActiveRecord } from '@/hooks';
-import { addSharedTextListener, getInitialSharedText, HAS_NATIVE, notificationsGranted } from '@/native/device';
-import { planAlerts } from '@/native/alerts';
-import { addNotificationOpenListener, setupNotifications, syncAlerts } from '@/native/notifications';
+import { addSharedTextListener, cancelBackgroundSync, getInitialSharedText, HAS_NATIVE, hasUsageAccess, notificationsGranted, scheduleBackgroundSync } from '@/native/device';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { inQuietHours, planAlerts, shouldWarnLowBalance } from '@/native/alerts';
+import { formatGb } from '@/domain/format';
+import { addNotificationOpenListener, setupNotifications, showNow, syncAlerts } from '@/native/notifications';
 import { usePackage, useCatalogStore } from '@/store/catalog';
 import { useDataStore } from '@/store/data';
 import { useDeviceStore } from '@/store/device';
@@ -57,6 +59,19 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
     };
   }, [status]);
 
+  // Medição em 2.º plano: agenda com sessão e acesso de utilização (idempotente); cancela ao terminar sessão.
+  useEffect(() => {
+    if (!HAS_NATIVE) return;
+    if (status === 'signedOut') {
+      cancelBackgroundSync();
+      return;
+    }
+    if (status !== 'signedIn') return;
+    void hasUsageAccess().then((ok) => {
+      if (ok && useSessionStore.getState().status === 'signedIn') scheduleBackgroundSync();
+    }).catch(() => undefined);
+  }, [status, onboarded]);
+
   useEffect(() => {
     if (!HAS_NATIVE) return;
     const open = (text: string) => {
@@ -78,6 +93,29 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
     void setupNotifications();
     return addNotificationOpenListener((url) => void Linking.openURL(url));
   }, []);
+
+  // Saldo baixo: depende do consumo (não dá para agendar), por isso avisa quando o consumo medido cruza o limite — no máximo 1×/dia por pacote.
+  const lowPct = settings?.lowBalancePct;
+  const quietOn = settings?.alerts.quiet ?? false;
+  const quietStart = settings?.quietStart;
+  const quietEnd = settings?.quietEnd;
+  const activeId = active?.id;
+  const freeGb = active?.freeGb;
+  const pkgGb = pkg?.gb;
+  const pkgName = pkg?.name;
+  useEffect(() => {
+    if (status !== 'signedIn' || !activeId || freeGb == null || pkgGb == null || !pkgName || lowPct == null || quietStart == null || quietEnd == null) return;
+    const now = Date.now();
+    if (quietOn && inQuietHours(now, [quietStart, quietEnd])) return;
+    const key = `ds.lowwarn.${activeId}`;
+    void (async () => {
+      const last = Number(await AsyncStorage.getItem(key).catch(() => null)) || null;
+      if (!shouldWarnLowBalance(freeGb, pkgGb, lowPct, last, now)) return;
+      if (!(HAS_NATIVE ? await notificationsGranted() : false)) return;
+      await AsyncStorage.setItem(key, String(now)).catch(() => undefined);
+      await showNow(`Saldo baixo: ${formatGb(freeGb)} livres`, `Restam menos de ${lowPct}% do teu ${pkgName}. Toca para ver como aproveitar.`, 'datasense://home', 'low-balance').catch(() => undefined);
+    })();
+  }, [status, activeId, freeGb, pkgGb, pkgName, lowPct, quietOn, quietStart, quietEnd]);
 
   const plan = useMemo(() => (status === 'signedIn' && settings ? { active, pkg, settings } : null), [status, settings, active, pkg]);
   useEffect(() => {

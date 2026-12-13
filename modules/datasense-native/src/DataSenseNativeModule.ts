@@ -1,5 +1,5 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo } from './DataSenseNative.types';
+import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo, NativeSnapshot } from './DataSenseNative.types';
 
 declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> {
   hasUsageAccess(): boolean;
@@ -19,6 +19,10 @@ declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> 
   saveFile(name: string, mime: string, base64: string): Promise<string>;
   shareFile(uri: string, mime: string, title: string): void;
   openFile(uri: string, mime: string): boolean;
+  scheduleBackgroundSync(): void;
+  cancelBackgroundSync(): void;
+  getSnapshot(): NativeSnapshot | null;
+  openBatterySettings(): boolean;
   getInitialSharedText(): string | null;
 }
 

@@ -12,6 +12,10 @@ const mockNative = {
   openAppSettings: jest.fn(async () => true),
   getHourlyByApp: jest.fn(async () => []),
   getInitialSharedText: jest.fn(() => null),
+  scheduleBackgroundSync: jest.fn(),
+  cancelBackgroundSync: jest.fn(),
+  getSnapshot: jest.fn((): unknown => null),
+  openBatterySettings: jest.fn(() => true),
   addListener: jest.fn(() => ({ remove: jest.fn() })),
 };
 jest.mock('../../modules/datasense-native', () => ({ __esModule: true, default: mockNative }));
@@ -19,7 +23,7 @@ jest.mock('../../modules/datasense-native', () => ({ __esModule: true, default: 
 // device.ts lê Platform.OS ao carregar: definir antes de o importar.
 Object.defineProperty(Platform, 'OS', { get: () => 'android', configurable: true });
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { checkBalanceByUssd, getSimCards } = require('../native/device') as typeof import('../native/device');
+const { checkBalanceByUssd, getSimCards, scheduleBackgroundSync, cancelBackgroundSync, readSnapshot, openBatterySettings } = require('../native/device') as typeof import('../native/device');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { USSD } = require('../native/ussd') as typeof import('../native/ussd');
 
@@ -62,4 +66,36 @@ test('SIM: operadora detetada; falha do módulo devolve lista vazia', async () =
   expect((await getSimCards())[0]).toMatchObject({ operator: 'vodacom', slot: 1 });
   mockNative.getSimCards.mockRejectedValueOnce(new Error('ERR_PERMISSION'));
   expect(await getSimCards()).toEqual([]);
+});
+
+test('2.º plano: agenda e cancela no módulo; falhas nunca rebentam', () => {
+  scheduleBackgroundSync();
+  cancelBackgroundSync();
+  expect(mockNative.scheduleBackgroundSync).toHaveBeenCalledTimes(1);
+  expect(mockNative.cancelBackgroundSync).toHaveBeenCalledTimes(1);
+  mockNative.scheduleBackgroundSync.mockImplementationOnce(() => {
+    throw new Error('ERR_NO_CONTEXT');
+  });
+  expect(() => scheduleBackgroundSync()).not.toThrow();
+});
+
+test('2.º plano: readSnapshot devolve o resumo ou null', () => {
+  const snap = { updatedAt: 2, lastRunAt: 1, lastError: null, mobileBytesToday: 5, mobileBytesLast24h: 9, topApps: [] };
+  mockNative.getSnapshot.mockReturnValueOnce(snap);
+  expect(readSnapshot()).toEqual(snap);
+  expect(readSnapshot()).toBeNull();
+  mockNative.getSnapshot.mockImplementationOnce(() => {
+    throw new Error('falhou');
+  });
+  expect(readSnapshot()).toBeNull();
+});
+
+test('2.º plano: definições de bateria devolvem o resultado do módulo (false se falhar)', () => {
+  expect(openBatterySettings()).toBe(true);
+  mockNative.openBatterySettings.mockReturnValueOnce(false);
+  expect(openBatterySettings()).toBe(false);
+  mockNative.openBatterySettings.mockImplementationOnce(() => {
+    throw new Error('x');
+  });
+  expect(openBatterySettings()).toBe(false);
 });

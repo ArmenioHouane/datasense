@@ -57,10 +57,10 @@ export async function scheduleSnooze(title: string, body: string, url: string, n
 }
 
 /** Mostra já uma notificação (Definições › Alertas › teste). Devolve false se não suportado. */
-export async function showNow(title: string, body: string, url: string): Promise<boolean> {
+export async function showNow(title: string, body: string, url: string, id = 'test'): Promise<boolean> {
   if (!supported) return false;
   await setupNotifications();
-  await Notifications.scheduleNotificationAsync({ content: { title, body, data: { source: SOURCE, id: 'test', url, snooze: true }, categoryIdentifier: 'expiry' }, trigger: null });
+  await Notifications.scheduleNotificationAsync({ content: { title, body, data: { source: SOURCE, id, url, snooze: true }, categoryIdentifier: 'expiry' }, trigger: null });
   return true;
 }
 

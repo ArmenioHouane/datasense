@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="datasense_widget_bg">#F21E1F23</color>
+  <color name="datasense_widget_text">#F1F0F4</color>
+  <color name="datasense_widget_text_secondary">#B0B3B8</color>
+  <color name="datasense_widget_warning">#FFB74D</color>
+</resources>

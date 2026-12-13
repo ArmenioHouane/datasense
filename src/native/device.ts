@@ -1,6 +1,7 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import DataSenseNative from '../../modules/datasense-native';
 import type { OperatorId } from '../api/types';
+import type { NativeSnapshot } from '../../modules/datasense-native/src/DataSenseNative.types';
 import { detectOperators, type DetectedSim } from './operator';
 import { parseUssdBalance, USSD, type UssdBalance } from './ussd';
 
@@ -133,6 +134,40 @@ export async function getDeviceTotals(from: number, to: number): Promise<{ mobil
     return await DataSenseNative.getDeviceTotals(from, to);
   } catch {
     return null;
+  }
+}
+
+/* ---------------- Medição em segundo plano (WorkManager) ---------------- */
+
+/** Agenda a medição periódica (idempotente). Não faz nada sem módulo. */
+export function scheduleBackgroundSync(): void {
+  try {
+    DataSenseNative?.scheduleBackgroundSync();
+  } catch {
+    /* sem módulo ou sem acesso: tenta de novo na próxima abertura */
+  }
+}
+export function cancelBackgroundSync(): void {
+  try {
+    DataSenseNative?.cancelBackgroundSync();
+  } catch {
+    /* já cancelada */
+  }
+}
+/** Último resumo guardado pelo trabalho em segundo plano; null sem módulo, sem execuções ou em caso de erro. */
+export function readSnapshot(): NativeSnapshot | null {
+  try {
+    return DataSenseNative?.getSnapshot() ?? null;
+  } catch {
+    return null;
+  }
+}
+/** Abre as definições de bateria/arranque automático; false sem módulo ou se não abrir. */
+export function openBatterySettings(): boolean {
+  try {
+    return !!DataSenseNative?.openBatterySettings();
+  } catch {
+    return false;
   }
 }
 

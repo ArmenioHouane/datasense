@@ -17,4 +17,6 @@ android {
 dependencies {
   // @RequiresApi (verificação de nível de API pelo lint)
   implementation "androidx.annotation:annotation:1.6.0"
+  // Trabalho periódico em segundo plano (UsageSnapshotWorker)
+  implementation "androidx.work:work-runtime-ktx:2.10.0"
 }
