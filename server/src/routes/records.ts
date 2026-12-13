@@ -7,7 +7,7 @@ import { V } from '../http/validate.ts';
 import { ApiError, badRequest, notFound } from '../http/errors.ts';
 import { PACKAGES, appCountsFor, sellable } from '../domain/catalog.ts';
 import { localParts } from '../domain/time.ts';
-import { activationError, expiresAt, reconcile, round, summarize, view, type RecordRow, type RecordView } from '../domain/packages.ts';
+import { activationError, expiresAt, reconcile, round, specOf, summarize, view, type RecordRow, type RecordView } from '../domain/packages.ts';
 import { monthly } from '../domain/insights.ts';
 import { readSettings } from './settings.ts';
 import { getUser } from './me.ts';
@@ -24,9 +24,19 @@ type Reading = { record_id: string; remaining_gb: number; source: string; at: nu
  */
 export function loadRows(db: DB, cfg: Config, userId: string): { rows: RecordRow[]; device: Map<string, number>; readings: Map<string, Reading> } {
   const rows = db.prepare('SELECT * FROM records WHERE user_id = ? AND deleted_at IS NULL ORDER BY activated_at').all(userId) as RecordRow[];
+  // Registos anteriores ao instantâneo: fixa o preço/volume atuais do catálogo (uma só vez).
+  for (const r of rows) {
+    const cat = r.price_mzn == null || r.gb_snap == null ? PACKAGES.get(r.package_id) : undefined;
+    if (cat) {
+      r.price_mzn ??= cat.price;
+      r.gb_snap ??= cat.gb;
+      db.prepare('UPDATE records SET price_mzn = ?, gb_snap = ? WHERE id = ?').run(r.price_mzn, r.gb_snap, r.id);
+    }
+  }
   const readings = new Map<string, Reading>();
   for (const r of db.prepare('SELECT record_id, remaining_gb, source, at FROM readings WHERE user_id = ? ORDER BY at').all(userId) as Reading[]) readings.set(r.record_id, r);
   const device = new Map<string, number>();
+  const after = new Map<string, number>();
   if (rows.length) {
     const now = cfg.now();
     const tz = readSettings(getUser(db, userId).settings).timeZone;
@@ -35,12 +45,21 @@ export function loadRows(db: DB, cfg: Config, userId: string): { rows: RecordRow
       .prepare("SELECT hour, package_name, SUM(fg_bytes + bg_bytes) AS b FROM usage_hourly WHERE user_id = ? AND net = 'mobile' AND hour >= ? AND hour < ? GROUP BY hour, package_name ORDER BY hour")
       .all(userId, from, now) as { hour: number; package_name: string; b: number }[];
     device.clear();
-    for (const [id, used] of attributeUsage(rows, hours, tz)) device.set(id, used);
+    // Consumo medido depois de cada leitura (a leitura da operadora vale até ao momento em que foi feita).
+    const since = new Map<string, number>();
+    for (const [id, rd] of readings) since.set(id, rd.at);
+    for (const [id, used] of attributeUsage(rows, hours, tz, since, after)) device.set(id, used);
   }
   const effective = rows.map((r) => {
     const rd = readings.get(r.id);
-    const p = PACKAGES.get(r.package_id)!;
-    const used = rd ? Math.max(0, p.gb - rd.remaining_gb) : (device.get(r.id) ?? r.used_gb);
+    const p = specOf(r)!;
+    let used = rd ? Math.min(p.gb, Math.max(0, p.gb - rd.remaining_gb) + (after.get(r.id) ?? 0)) : (device.get(r.id) ?? r.used_gb);
+    // Pacote expirado: o consumo é final. Grava-o em used_gb (sobrevive à purga das horas antigas) e nunca desce abaixo do gravado.
+    const exp = expiresAt(p, r.activated_at);
+    if (exp != null && exp <= cfg.now()) {
+      if (used > r.used_gb + 0.0005) db.prepare('UPDATE records SET used_gb = ? WHERE id = ?').run(used, r.id);
+      else used = Math.max(used, r.used_gb);
+    }
     return { ...r, used_gb: used };
   });
   return { rows: effective, device, readings };
@@ -53,12 +72,19 @@ export function loadRows(db: DB, cfg: Config, userId: string): { rows: RecordRow
  * - entre pacotes do mesmo tipo, gasta primeiro o ativado há mais tempo (como fazem as operadoras).
  * Devolve GB do volume principal usados por registo (o bónus não conta como saldo comprado).
  */
-export function attributeUsage(rows: Pick<RecordRow, 'id' | 'package_id' | 'activated_at' | 'replaced_by'>[], hours: { hour: number; package_name: string; b: number }[], tz: string): Map<string, number> {
+export function attributeUsage(
+  rows: Pick<RecordRow, 'id' | 'package_id' | 'activated_at' | 'replaced_by' | 'price_mzn' | 'gb_snap'>[],
+  hours: { hour: number; package_name: string; b: number }[],
+  tz: string,
+  /** id → instante a partir do qual contar em `after` (ex.: hora da última leitura de saldo). */
+  since?: Map<string, number>,
+  after?: Map<string, number>,
+): Map<string, number> {
   const windows = rows
     .filter((r) => PACKAGES.has(r.package_id))
     .map((r) => {
-      const p = PACKAGES.get(r.package_id)!;
-      return { id: r.id, p, start: r.activated_at, end: expiresAt(p, r.activated_at) ?? Infinity, cap: p.gb, used: 0, bonusCap: p.bonus ? p.bonus.mb / 1024 : 0, bonusUsed: 0 };
+      const p = specOf(r)!;
+      return { id: r.id, p, start: r.activated_at, end: expiresAt(p, r.activated_at) ?? Infinity, cap: p.gb, used: 0, bonusCap: p.bonus ? p.bonus.mb / 1024 : 0, bonusUsed: 0, since: since?.get(r.id) ?? Infinity, after: 0 };
     })
     // Restritos (sociais) primeiro; depois por ordem de ativação.
     .sort((a, b) => Number(!!b.p.apps) - Number(!!a.p.apps) || a.start - b.start);
@@ -79,8 +105,10 @@ export function attributeUsage(rows: Pick<RecordRow, 'id' | 'package_id' | 'acti
       const take = Math.min(left, w.cap - w.used);
       w.used += take;
       left -= take;
+      if (h.hour >= w.since) w.after += take;
     }
   }
+  if (after) for (const w of windows) after.set(w.id, w.after);
   return new Map(windows.map((w) => [w.id, w.used]));
 }
 
@@ -165,7 +193,7 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
           .filter((x) => x.status === 'active' && PACKAGES.get(x.packageId)!.operator === p.operator)
           .map((x) => x.id);
       }
-      db.prepare('INSERT INTO records (id, user_id, package_id, activated_at, used_gb, source, created_at, updated_at) VALUES (?,?,?,?,0,?,?,?)').run(id, c.userId!, p.id, activatedAt!, source, now, now);
+      db.prepare('INSERT INTO records (id, user_id, package_id, activated_at, used_gb, source, created_at, updated_at, price_mzn, gb_snap) VALUES (?,?,?,?,0,?,?,?,?,?)').run(id, c.userId!, p.id, activatedAt!, source, now, now, p.price, p.gb);
       for (const rid of rep) db.prepare('UPDATE records SET replaced_by = ?, updated_at = ? WHERE id = ?').run(id, now, rid);
       if (idem) db.prepare('INSERT OR REPLACE INTO idempotency (user_id, key, record_id, created_at) VALUES (?,?,?,?)').run(c.userId!, idem, id, now);
       return rep;
@@ -199,7 +227,7 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
   /** Saldo lido da operadora (USSD/SMS/manual) — corrige o consumo do registo. */
   r.add('POST', '/v1/records/:id/readings', (c) => {
     const row = findOwned(db, c.userId!, c.params.id!);
-    const p = PACKAGES.get(row.package_id)!;
+    const p = specOf(row)!;
     const v = new V(c.body);
     const remaining = v.num('remainingGb', { min: 0, max: 1000 });
     const source = v.oneOf('source', ['ussd', 'sms', 'manual'] as const);
@@ -213,11 +241,11 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
     findOwned(db, c.userId!, c.params.id!);
     const { rows, device, readings } = loadRows(db, cfg, c.userId!);
     const row = rows.find((x) => x.id === c.params.id)!;
-    const p = PACKAGES.get(row.package_id)!;
+    const p = specOf(row)!;
     const rd = readings.get(row.id) ?? null;
     const dev = device.has(row.id) ? device.get(row.id)! : null;
     const hasDevice = dev != null && dev > 0;
-    const operatorUsed = rd ? p.gb - rd.remaining_gb : null;
+    const operatorUsed = rd ? row.used_gb : null; // leitura + consumo medido desde então
     // Por dia (fuso do utilizador)
     const tz = readSettings(getUser(db, c.userId!).settings).timeZone;
     const exp = expiresAt(p, row.activated_at) ?? cfg.now();

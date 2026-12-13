@@ -117,3 +117,84 @@ test('API local: renovação da sessão (refresh) e rota/método inexistentes', 
   assert.equal((await server('local://device/health', { method: 'DELETE' })).status, 405);
   assert.equal(((await (await server('local://device/health')).json()) as { ok: boolean }).ok, true);
 });
+
+function localApi(t: { now: number }) {
+  const cfg = localConfig(() => t.now);
+  const db = openDb(':memory:');
+  const server = createLocalServer(db, cfg);
+  const tokens = memTokens();
+  const api = endpoints(createClient({ baseUrl: 'local://device', tokens, fetchImpl: ((i: string, init?: never) => server(String(i), init)) as unknown as typeof fetch, sleep: async () => undefined }));
+  return { db, server, tokens, api };
+}
+
+test('API local: registar pacote guarda preço/volume (instantâneo) e usage_daily agrega o consumo', async () => {
+  const clock = { now: Math.floor(Date.now() / H) * H + 30 * 60_000 };
+  const { db, tokens, api } = localApi(clock);
+  const reg = await api.auth.register({ name: 'Rui', phone: '842222222', password: 'segura123', operator: 'vodacom' });
+  await tokens.set(reg.tokens);
+
+  const rec = await api.records.create({ packageId: 'v-semanal200', activatedAt: clock.now - 2 * D, mode: 'new', source: 'onboarding' }, 'k1');
+  const row = db.prepare('SELECT price_mzn, gb_snap FROM records WHERE id = ?').get(rec.record.id) as { price_mzn: number; gb_snap: number };
+  assert.ok(row.price_mzn > 0 && row.gb_snap > 0, 'preço e volume gravados no registo');
+  assert.equal(rec.record.priceMzn, row.price_mzn);
+
+  // consumo em dois dias completos distintos (há 6 e 5 dias) + um recente
+  const base = Math.floor((clock.now - 6 * D) / D) * D;
+  const buckets = [
+    { hour: base + 2 * H, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 100_000_000, bgBytes: 0 },
+    { hour: base + 10 * H, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 50_000_000, bgBytes: 10_000_000 },
+    { hour: base + D + 5 * H, packageName: 'com.youtube', label: 'YouTube', fgBytes: 200_000_000, bgBytes: 0 },
+    { hour: Math.floor((clock.now - 2 * H) / H) * H, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 20_000_000, bgBytes: 0 },
+  ];
+  assert.equal((await api.usage.upload(buckets)).accepted, 4);
+  assert.equal((await api.usage.upload(buckets)).accepted, 4, 'reenviar é idempotente');
+
+  const daily = db.prepare('SELECT COUNT(*) AS n, SUM(fg_bytes + bg_bytes) AS b FROM usage_daily WHERE user_id = ?').get(reg.user.id) as { n: number; b: number };
+  assert.ok(daily.n >= 3);
+  assert.equal(daily.b, 380_000_000, 'usage_daily soma as horas sem duplicar');
+  assert.ok(db.prepare('SELECT tz FROM usage_daily_meta WHERE user_id = ?').get(reg.user.id));
+
+  const apps = await api.usage.apps(clock.now - 10 * D, clock.now);
+  const gb = (p: string) => apps.apps.find((a) => a.packageName === p)!.gb;
+  assert.ok(Math.abs(gb('com.whatsapp') - 0.18 / 1.073741824) < 0.01, 'WhatsApp = 180 MB');
+  assert.ok(Math.abs(gb('com.youtube') - 0.2 / 1.073741824) < 0.01, 'YouTube = 200 MB');
+  assert.ok(apps.totalGb > 0.3);
+
+  // backfill: sem usage_daily_meta (utilizador anterior à migração) reconstrói a partir das horas
+  db.prepare('DELETE FROM usage_daily').run();
+  db.prepare('DELETE FROM usage_daily_meta').run();
+  const again = await api.usage.apps(clock.now - 10 * D, clock.now);
+  assert.equal(again.totalGb, apps.totalGb);
+  assert.equal((db.prepare('SELECT SUM(fg_bytes + bg_bytes) AS b FROM usage_daily').get() as { b: number }).b, 380_000_000);
+
+  // o apagar da conta limpa também as tabelas novas é testado pelo servidor; aqui só a rota anónima de diagnóstico
+  const { server } = localApi(clock);
+  const diag = await server('local://device/v1/diagnostics', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ appVersion: '1.0.0', platform: 'android', events: [{ area: 'x', message: 'y', at: 1 }] }) });
+  assert.equal(diag.status, 204);
+});
+
+test('API local: leitura de saldo e consumo medido depois dela; pacote expirado fixa used_gb', async () => {
+  const clock = { now: Math.floor(Date.now() / H) * H + 30 * 60_000 };
+  const { db, tokens, api } = localApi(clock);
+  const reg = await api.auth.register({ name: 'Eva', phone: '843333333', password: 'segura123', operator: 'vodacom' });
+  await tokens.set(reg.tokens);
+  const rec = await api.records.create({ packageId: 'v-semanal200', activatedAt: clock.now - 3 * D, mode: 'new', source: 'onboarding' }, 'k2');
+  const total = rec.record.boughtGb;
+
+  const afterReading = await api.records.reading(rec.record.id, total / 2, 'manual');
+  assert.ok(Math.abs(afterReading.record.usedGb - total / 2) < 0.01, 'a leitura é autoritativa');
+
+  clock.now += 2 * H;
+  const hour = Math.floor((clock.now - H) / H) * H;
+  await api.usage.upload([{ hour, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 107_374_182, bgBytes: 0 }]); // ~0,1 GiB
+  const listed = (await api.records.list()).records.find((r) => r.id === rec.record.id)!;
+  assert.ok(listed.usedGb > afterReading.record.usedGb + 0.05, 'consumo posterior à leitura soma-se ao saldo lido');
+
+  // depois de expirar, used_gb é gravado e as horas já não contam
+  clock.now += 30 * D;
+  const expired = (await api.records.list()).records.find((r) => r.id === rec.record.id)!;
+  assert.equal(expired.status, 'expired');
+  const stored = (db.prepare('SELECT used_gb FROM records WHERE id = ?').get(rec.record.id) as { used_gb: number }).used_gb;
+  assert.ok(stored > 0, 'used_gb gravado no registo expirado');
+  assert.ok(Math.abs(expired.usedGb - stored) < 0.002);
+});

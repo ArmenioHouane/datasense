@@ -368,6 +368,21 @@ test('atribuição do consumo: ofertas sociais só contam as suas apps; bónus N
   assert.equal(Math.round(attributeUsage(ng, [{ hour: night, package_name: 'x', b: 1000 * MB }], 'Africa/Maputo').get('ng')! * 1024), 200, 'bónus esgotado → principal');
 });
 
+test('atribuição: o consumo depois de uma leitura de saldo é contado à parte (saldo não congela)', async () => {
+  const { attributeUsage } = await import('../src/routes/records.ts');
+  const MB = 1024 * 1024;
+  const t0 = new Date('2026-12-10T06:00:00Z').getTime();
+  const rows = [{ id: 'a', package_id: 'v-diario50', activated_at: t0 - H, replaced_by: null }];
+  const hours = [
+    { hour: t0, package_name: 'x', b: 100 * MB }, // antes da leitura
+    { hour: t0 + 2 * H, package_name: 'x', b: 30 * MB }, // depois da leitura
+  ];
+  const after = new Map<string, number>();
+  const total = attributeUsage(rows, hours, 'Africa/Maputo', new Map([['a', t0 + H]]), after);
+  assert.equal(Math.round(total.get('a')! * 1024), 130);
+  assert.equal(Math.round(after.get('a')! * 1024), 30, 'só o que foi gasto depois da leitura');
+});
+
 test('o catálogo usado nos testes da app está atualizado', async () => {
   const { readFileSync } = await import('node:fs');
   const { catalogJson } = await import('../scripts/export-catalog.ts');

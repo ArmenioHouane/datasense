@@ -141,13 +141,14 @@ export function heatmap(usage: UsageRow[], from: number, to: number, tz: string,
 
 export type Insight = { id: string; kind: 'alert' | 'saving' | 'usage'; tone: 'warning' | 'error' | 'tertiary' | 'teal' | 'success'; icon: string; title: string; body: string; at: number; target: string };
 
-export function insights(views: RecordView[], usage: UsageRow[], now: number, tz: string): Insight[] {
+/** `hourly`: linhas por hora (para a análise de madrugada); `usage` pode ter linhas por dia. */
+export function insights(views: RecordView[], usage: UsageRow[], now: number, tz: string, hourly: UsageRow[] = usage): Insight[] {
   const out: Insight[] = [];
   const active = views.filter((v) => v.status === 'active');
   for (const v of active) {
     if (v.expiresAt && v.expiresAt - now < DAY && v.freeGb > 0.05) {
       const h = Math.max(1, Math.round((v.expiresAt - now) / 3_600_000));
-      out.push({ id: `expire-${v.id}`, kind: 'alert', tone: 'warning', icon: 'hourglass', title: `${gbText(v.freeGb)} expiram em ${h} h`, body: `≈ ${fmt(v.freeGb / PACKAGES.get(v.packageId)!.gb * PACKAGES.get(v.packageId)!.price)} MZN do teu ${PACKAGES.get(v.packageId)!.name}`, at: now, target: 'Home' });
+      out.push({ id: `expire-${v.id}`, kind: 'alert', tone: 'warning', icon: 'hourglass', title: `${gbText(v.freeGb)} expiram em ${h} h`, body: `≈ ${fmt(v.freeGb / v.boughtGb * v.priceMzn)} MZN do teu ${PACKAGES.get(v.packageId)!.name}`, at: now, target: 'Home' });
     }
   }
   const expired = views.filter((v) => v.status === 'expired').sort((a, b) => a.activatedAt - b.activatedAt);
@@ -184,7 +185,7 @@ export function insights(views: RecordView[], usage: UsageRow[], now: number, tz
   }
   let night = 0;
   const nightApps = new Map<string, number>();
-  for (const u of usage) {
+  for (const u of hourly) {
     if (u.hour < now - 7 * DAY || u.hour >= now) continue;
     if (localParts(u.hour, tz).hour < 6) {
       const b = u.fg_bytes + u.bg_bytes;

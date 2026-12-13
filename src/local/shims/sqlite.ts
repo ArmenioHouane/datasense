@@ -25,6 +25,8 @@ export class DatabaseSync {
       },
       get: (...p: unknown[]) => db.getFirstSync<Record<string, unknown>>(sql, bind(p)) ?? undefined,
       all: (...p: unknown[]) => db.getAllSync<Record<string, unknown>>(sql, bind(p)),
+      // O servidor itera linhas (usage.ts); lê tudo de uma vez para não ter um cursor aberto durante escritas.
+      iterate: (...p: unknown[]): IterableIterator<Record<string, unknown>> => db.getAllSync<Record<string, unknown>>(sql, bind(p))[Symbol.iterator](),
     };
   }
   close(): void {

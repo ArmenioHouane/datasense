@@ -81,6 +81,8 @@ export function meRoutes(r: Router, db: DB, cfg: Config) {
     tx(db, () => {
       db.prepare('DELETE FROM records WHERE user_id = ?').run(c.userId!);
       db.prepare('DELETE FROM usage_hourly WHERE user_id = ?').run(c.userId!);
+      db.prepare('DELETE FROM usage_daily WHERE user_id = ?').run(c.userId!);
+      db.prepare('DELETE FROM usage_daily_meta WHERE user_id = ?').run(c.userId!);
       db.prepare('DELETE FROM idempotency WHERE user_id = ?').run(c.userId!);
     });
     return { status: 204 };
@@ -116,7 +118,7 @@ export function meRoutes(r: Router, db: DB, cfg: Config) {
     for (const v of views) {
       const p = PACKAGES.get(v.packageId)!;
       lines.push(
-        [v.id, p.name, p.operator, new Date(v.activatedAt).toISOString(), v.expiresAt ? new Date(v.expiresAt).toISOString() : '', v.status, p.price, p.gb.toFixed(3), v.usedGb, v.lostGb, v.lostMzn, v.costPerUsedGb ?? '']
+        [v.id, p.name, p.operator, new Date(v.activatedAt).toISOString(), v.expiresAt ? new Date(v.expiresAt).toISOString() : '', v.status, v.priceMzn, v.boughtGb.toFixed(3), v.usedGb, v.lostGb, v.lostMzn, v.costPerUsedGb ?? '']
           .map(csv)
           .join(';'),
       );

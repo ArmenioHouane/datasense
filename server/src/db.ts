@@ -104,6 +104,33 @@ const MIGRATIONS: string[] = [
   ALTER TABLE usage_hourly_v2 RENAME TO usage_hourly;
   CREATE INDEX usage_user_hour ON usage_hourly(user_id, hour);
   `,
+  `
+  -- Instantâneo do pacote no momento do registo: o histórico não muda quando o catálogo muda de preço/volume.
+  -- (registos antigos ficam NULL e são preenchidos com o catálogo atual na primeira leitura)
+  ALTER TABLE records ADD COLUMN price_mzn REAL;
+  ALTER TABLE records ADD COLUMN gb_snap REAL;
+  `,
+  `
+  -- Consumo por dia local (fuso do utilizador) e por app: totais/mês/dia sem varrer usage_hourly.
+  -- usage_hourly passa a ter retenção de 90 dias; usage_daily de 730 (ver src/usage.ts).
+  -- usage_daily_meta guarda o fuso com que as linhas de cada utilizador foram construídas; sem linha (utilizadores
+  -- anteriores a esta migração) ou com fuso diferente, o backfill é feito na primeira leitura/escrita a partir de usage_hourly.
+  CREATE TABLE usage_daily (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    package_name TEXT NOT NULL,
+    net TEXT NOT NULL DEFAULT 'mobile',
+    label TEXT NOT NULL,
+    fg_bytes INTEGER NOT NULL,
+    bg_bytes INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day, package_name, net)
+  );
+  CREATE TABLE usage_daily_meta (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    tz TEXT NOT NULL
+  );
+  CREATE INDEX usage_hour ON usage_hourly(hour);
+  `,
 ];
 
 export type DB = DatabaseSync;
@@ -135,7 +162,7 @@ function migrate(db: DB) {
   }
 }
 
-/** Executa `fn` numa transação (rollback em caso de erro). */
+/** Executa `fn` numa transaÃ§Ã£o (rollback em caso de erro). */
 export function tx<T>(db: DB, fn: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {

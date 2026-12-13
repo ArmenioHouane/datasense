@@ -14,6 +14,9 @@ export type RecordRow = {
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+  /** Preço e volume no momento do registo (NULL = registo antigo, usa o catálogo). */
+  price_mzn?: number | null;
+  gb_snap?: number | null;
 };
 
 export type RecordView = {
@@ -32,6 +35,9 @@ export type RecordView = {
   lostGb: number;
   lostMzn: number;
   costPerUsedGb: number | null;
+  /** Preço pago e volume comprado (instantâneo do registo). */
+  priceMzn: number;
+  boughtGb: number;
 };
 
 export function expiresAt(p: DataPackage, activatedAt: number): number | null {
@@ -39,8 +45,15 @@ export function expiresAt(p: DataPackage, activatedAt: number): number | null {
   return activatedAt + (p.hours ? p.hours * HOUR : (p.days ?? 0) * DAY);
 }
 
-export function view(r: RecordRow, now: number): RecordView {
+/** Pacote tal como era quando o utilizador o registou (preço e volume do instantâneo; resto do catálogo). */
+export function specOf(r: Pick<RecordRow, 'package_id' | 'price_mzn' | 'gb_snap'>): DataPackage | undefined {
   const p = PACKAGES.get(r.package_id);
+  if (!p) return undefined;
+  return r.price_mzn == null && r.gb_snap == null ? p : { ...p, price: r.price_mzn ?? p.price, gb: r.gb_snap ?? p.gb };
+}
+
+export function view(r: RecordRow, now: number): RecordView {
+  const p = specOf(r);
   if (!p) throw new Error(`pacote desconhecido ${r.package_id}`);
   const exp = expiresAt(p, r.activated_at);
   const used = Math.min(p.gb, Math.max(0, r.used_gb));
@@ -53,6 +66,8 @@ export function view(r: RecordRow, now: number): RecordView {
     lostGb: round(lost),
     lostMzn: round((lost / p.gb) * p.price, 2),
     costPerUsedGb: used > 0.01 ? round(p.price / used, 2) : null,
+    priceMzn: p.price,
+    boughtGb: round(p.gb),
   };
 }
 
@@ -74,10 +89,9 @@ export type Summary = { count: number; spent: number; boughtGb: number; usedGb: 
 export function summarize(views: RecordView[]): Summary {
   const s: Summary = { count: 0, spent: 0, boughtGb: 0, usedGb: 0, lostGb: 0, lostMzn: 0 };
   for (const v of views) {
-    const p = PACKAGES.get(v.packageId)!;
     s.count++;
-    s.spent += p.price;
-    s.boughtGb += p.gb;
+    s.spent += v.priceMzn;
+    s.boughtGb += v.boughtGb;
     s.usedGb += v.usedGb;
     s.lostGb += v.lostGb;
     s.lostMzn += v.lostMzn;
