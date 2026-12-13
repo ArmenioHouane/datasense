@@ -31,8 +31,18 @@ jobs:
       # Modo local (por omissão): a API corre dentro da app e os dados ficam no telemóvel, sem rede nem servidor.
       # Só se desliga se indicar uma API (input api_url ou variável EXPO_PUBLIC_API_URL).
       EXPO_PUBLIC_LOCAL_MODE: ${{ (inputs.api_url != '' || vars.EXPO_PUBLIC_API_URL != '') && '0' || '1' }}
-      EXPO_PUBLIC_SERVER_SWITCH: '1'
-      DS_ALLOW_HTTP: '1'
+      # Seletor de servidor só para builds de desenvolvimento ('1'); os APKs para testadores não o mostram.
+      EXPO_PUBLIC_SERVER_SWITCH: ''
+      # Relay do assistente de IA (HTTPS). Sem ele, a app em modo local usa só o "Perguntar" clássico.
+      EXPO_PUBLIC_ASSISTANT_URL: ${{ vars.ASSISTANT_URL || '' }}
+      # HTTP em claro só em builds manuais de teste; nas tags (release) fica desligado.
+      DS_ALLOW_HTTP: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+      # Assinatura de release (secrets; vazios em forks => chave debug). DS_KEYSTORE_PATH é definido no passo do keystore.
+      DS_KEYSTORE_PASSWORD: ${{ secrets.DS_KEYSTORE_PASSWORD }}
+      DS_KEY_ALIAS: ${{ secrets.DS_KEY_ALIAS }}
+      DS_KEY_PASSWORD: ${{ secrets.DS_KEY_PASSWORD }}
+      # versionCode sempre crescente (lido pelo plugin withReleaseSigning).
+      DS_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -55,6 +65,33 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Preparar keystore de assinatura
+        env:
+          KS_B64: ${{ secrets.DS_KEYSTORE_BASE64 }}
+        run: |
+          is_tag=false
+          case "$GITHUB_REF" in refs/tags/v*) is_tag=true ;; esac
+          if [ -z "$KS_B64" ]; then
+            if [ "$is_tag" = true ]; then
+              echo "::error::Tag de release sem o secret DS_KEYSTORE_BASE64. Ver docs/RELEASE.md."
+              exit 1
+            fi
+            echo "::warning::Sem DS_KEYSTORE_BASE64: APK assinado com a chave debug (não serve para publicar nem atualizar instalações)."
+            exit 0
+          fi
+          if [ -z "$DS_KEYSTORE_PASSWORD" ] || [ -z "$DS_KEY_ALIAS" ] || [ -z "$DS_KEY_PASSWORD" ]; then
+            echo "::error::Faltam secrets DS_KEYSTORE_PASSWORD / DS_KEY_ALIAS / DS_KEY_PASSWORD. Ver docs/RELEASE.md."
+            exit 1
+          fi
+          KS="$RUNNER_TEMP/datasense-release.jks"
+          if ! printf '%s' "$KS_B64" | base64 -d > "$KS" 2>/dev/null || [ ! -s "$KS" ]; then
+            echo "::error::DS_KEYSTORE_BASE64 inválido (não é base64 de um keystore)."
+            exit 1
+          fi
+          chmod 600 "$KS"
+          echo "DS_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "Keystore preparado."
+
       - name: Gerar o projeto Android (expo prebuild)
         run: npx expo prebuild --platform android --no-install --clean
 
@@ -67,7 +104,12 @@ jobs:
             if grep -q "$3" "$2"; then echo "OK    $1"; else echo "::error::FALTA $1"; fail=1; fi
           }
           check "módulo nativo no autolinking" autolinking.json 'DataSenseNative'
-          check "HTTP permitido (usesCleartextTraffic)" "$MAN" 'usesCleartextTraffic="true"'
+          if [ "$DS_ALLOW_HTTP" = "1" ]; then
+            check "HTTP permitido (usesCleartextTraffic)" "$MAN" 'usesCleartextTraffic="true"'
+          fi
+          if [ -n "$DS_KEYSTORE_PATH" ]; then
+            check "assinatura de release no build.gradle" android/app/build.gradle 'datasense-release-signing'
+          fi
           check "partilha de texto (SEND)" "$MAN" 'android.intent.action.SEND'
           check "permissão READ_SMS" "$MAN" 'android.permission.READ_SMS'
           if [ "$fail" = 1 ]; then
@@ -85,9 +127,24 @@ jobs:
         id: name
         run: |
           SHA=$(git rev-parse --short HEAD)
-          cp android/app/build/outputs/apk/release/app-release.apk "datasense-${SHA}.apk"
-          echo "file=datasense-${SHA}.apk" >> "$GITHUB_OUTPUT"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          cp "$APK" "datasense-${SHA}.apk"
           echo "### APK pronto" >> "$GITHUB_STEP_SUMMARY"
+          echo "- versionCode: \`${DS_VERSION_CODE}\`" >> "$GITHUB_STEP_SUMMARY"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            CERT=$("$APKSIGNER" verify --print-certs "$APK" | grep -i 'certificate SHA-256' | head -1 | sed 's/.*: *//')
+          else
+            CERT=$(keytool -printcert -jarfile "$APK" | grep 'SHA256:' | head -1 | sed 's/.*SHA256: *//')
+          fi
+          echo "- Assinatura SHA-256: \`${CERT:-desconhecida}\` (tem de ser sempre a mesma)" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$DS_KEYSTORE_PATH" ]; then
+            echo "- Chave: **release (própria)**" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Chave: **debug** (só teste; não publicar)" >> "$GITHUB_STEP_SUMMARY"
+            case "$GITHUB_REF" in refs/tags/v*) echo "::error::APK de tag assinado com chave debug."; exit 1 ;; esac
+          fi
+          echo "file=datasense-${SHA}.apk" >> "$GITHUB_OUTPUT"
           echo "- Ficheiro: \`datasense-${SHA}.apk\` (Artifacts, em baixo)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$EXPO_PUBLIC_LOCAL_MODE" = "1" ]; then echo "- Modo: **local** (sem servidor; os dados ficam no telemóvel)" >> "$GITHUB_STEP_SUMMARY"; else echo "- API embutida: \`${EXPO_PUBLIC_API_URL}\` (alterável na app)" >> "$GITHUB_STEP_SUMMARY"; fi
           echo "- Instalar: arrastar o APK para o Expo Orbit, ou \`adb install\`" >> "$GITHUB_STEP_SUMMARY"

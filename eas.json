@@ -4,7 +4,7 @@
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_SERVER_SWITCH": "1", "DS_ALLOW_HTTP": "1" }
+      "env": { "EXPO_PUBLIC_SERVER_SWITCH": "", "DS_ALLOW_HTTP": "1" }
     },
     "production": {
       "android": { "buildType": "app-bundle" },

@@ -62,7 +62,8 @@
         }
       ],
       "expo-secure-store",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withReleaseSigning"
     ],
     "icon": "./assets/icon.png",
     "splash": {
