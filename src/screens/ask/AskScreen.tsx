@@ -60,8 +60,6 @@ export function AskScreen({ navigation }: TabScreenProps<'Ask'>) {
   const { colors, fontFamily } = useTheme();
   const [msgs, setMsgs] = useState<Msg[]>([WELCOME]);
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const run = useRef(0);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const list = useRef<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null);
   const register = useRegisterPackage();
@@ -189,14 +187,8 @@ export function AskScreen({ navigation }: TabScreenProps<'Ask'>) {
     // Uma pergunta nova cancela a anterior (que remove a sua bolha em curso).
     abort.current?.abort();
     stopFlush();
-    const mine = ++run.current;
-    setBusy(true);
-    try {
-      if (useAi && (await askAi(id, t))) return;
-      await classic(id, t);
-    } finally {
-      if (run.current === mine) setBusy(false);
-    }
+    if (useAi && (await askAi(id, t))) return;
+    await classic(id, t);
   };
 
   const answerConsent = async (ok: boolean) => {
@@ -233,7 +225,7 @@ export function AskScreen({ navigation }: TabScreenProps<'Ask'>) {
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
       <Scaffold
         title="Perguntar"
-        actions={<IconButton icon="restart" accessibilityLabel="Nova conversa" onPress={() => { run.current++; abort.current?.abort(); stopFlush(); history.current = []; setBusy(false); setMsgs([WELCOME]); }} />}
+        actions={<IconButton icon="restart" accessibilityLabel="Nova conversa" onPress={() => { abort.current?.abort(); stopFlush(); history.current = []; setMsgs([WELCOME]); }} />}
         bottomInset={16}
         scrollRef={list}
         scrollProps={{ onContentSizeChange: () => list.current?.scrollToEnd({ animated: true }) }}
