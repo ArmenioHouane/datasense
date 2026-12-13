@@ -4,6 +4,7 @@ import type {
 } from './types.ts';
 
 /** Todas as chamadas da app, tipadas. */
+type RestoreCounts = { received: number; imported: number; skipped: number };
 export function endpoints(c: Client) {
   const { request } = c;
   return {
@@ -25,6 +26,9 @@ export function endpoints(c: Client) {
       exportCsv: () => request<string>('/v1/me/export.csv', { raw: true }),
       feedback: (kind: 'idea' | 'bug' | 'prices' | 'other', message: string, appVersion: string) => request<{ ok: true }>('/v1/feedback', { method: 'POST', body: { kind, message, appVersion } }),
     },
+      backup: () => request<Record<string, unknown>>('/v1/me/backup'),
+      restore: (backup: Record<string, unknown>) =>
+        request<{ records: RestoreCounts; readings: RestoreCounts; usageDaily: RestoreCounts; settingsApplied: boolean }>('/v1/me/restore', { method: 'POST', body: backup }),
     catalog: (etag?: string) => request<Catalog | undefined>('/v1/catalog', { auth: false, headers: etag ? { 'if-none-match': etag } : {} }),
     records: {
       list: (status: HistoryFilter = 'all') => request<RecordList>('/v1/records', { query: { status } }),
