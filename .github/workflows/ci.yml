@@ -57,3 +57,39 @@ jobs:
 
       - name: Bundle Android (Metro/Hermes)
         run: npx expo export --platform android --output-dir dist
+
+  # A imagem do relay (a que o Render constrói) tem de arrancar e responder; se o Dockerfile ou o
+  # arranque partirem, é aqui que aparece e não só no deploy.
+  relay-image:
+    name: Imagem do relay (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir a imagem
+        run: docker build -t datasense-relay server
+
+      - name: Arrancar como em produção e verificar
+        run: |
+          docker run -d --name relay -p 8080:8080 \
+            -e NODE_ENV=production -e PORT=8080 \
+            -e AUTH_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')" \
+            -e ASSISTANT_ANON=1 \
+            datasense-relay
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          echo
+          # Sem KILO_API_KEY o assistente tem de estar desativado (503), não rebentar.
+          code="$(curl -s -o /tmp/out.json -w '%{http_code}' -X POST http://127.0.0.1:8080/v1/assistant \
+            -H 'content-type: application/json' -H 'x-install-id: ci-smoke-0001' \
+            -d '{"messages":[{"role":"user","content":"ola"}],"context":{"now":1,"timeZone":"Africa/Maputo","operator":"vodacom"}}')"
+          cat /tmp/out.json; echo
+          test "$code" = "503" && grep -q ASSISTANT_DISABLED /tmp/out.json
+
+      - name: Logs do relay (se falhou)
+        if: failure()
+        run: docker logs relay || true
