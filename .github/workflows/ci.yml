@@ -35,28 +35,28 @@ jobs:
           npm --prefix server ci
 
       - name: TypeScript (app e servidor)
-        run: npm run -s typecheck
+        run: bash scripts/ci-run.sh "TypeScript" npm run -s typecheck
 
       - name: ESLint
-        run: npm run -s lint
+        run: bash scripts/ci-run.sh "ESLint" npm run -s lint
 
       - name: Testes do servidor
-        run: npm run -s test:server
+        run: bash scripts/ci-run.sh "Testes do servidor" npm run -s test:server
 
       - name: Testes do cliente contra o servidor
-        run: npm run -s test:client
+        run: bash scripts/ci-run.sh "Testes do cliente" npm run -s test:client
 
       - name: Testes de lógica
-        run: npm run -s test:logic
+        run: bash scripts/ci-run.sh "Testes de lógica" npm run -s test:logic
 
       - name: Testes da API local (a que corre dentro da app, com a autenticação local)
-        run: npm run -s test:local
+        run: bash scripts/ci-run.sh "Testes da API local" npm run -s test:local
 
       - name: Testes da app com o servidor real
-        run: npm run -s test:ui
+        run: bash scripts/ci-run.sh "Testes de UI" npm run -s test:ui
 
       - name: Bundle Android (Metro/Hermes)
-        run: npx expo export --platform android --output-dir dist
+        run: bash scripts/ci-run.sh "Bundle Android" npx expo export --platform android --output-dir dist
 
   # A imagem do relay (a que o Render constrói) tem de arrancar e responder; se o Dockerfile ou o
   # arranque partirem, é aqui que aparece e não só no deploy.
