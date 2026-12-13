@@ -1,3 +1,4 @@
+import { APP_VERSION } from '@/config/appInfo';
 import React from 'react';
 import { View } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -21,7 +22,7 @@ export function UsageAccessScreen({ navigation }: RootScreenProps<'UsageAccess'>
     <View style={{ flex: 1 }}>
       <Scaffold back={navigation.canGoBack()} largeTitle="Acesso a dados de utilização" bottomInset={110}>
         <ListGroup>
-          <ListItem title="DataSense" subtitle="Versão 1.0.0" leading={<ExpressiveShape shape="cookie9" size={40} color="primary"><Icon name="data" size={22} color={colors.onPrimary} filled /></ExpressiveShape>} />
+          <ListItem title="DataSense" subtitle={`Versão ${APP_VERSION}`} leading={<ExpressiveShape shape="cookie9" size={40} color="primary"><Icon name="data" size={22} color={colors.onPrimary} filled /></ExpressiveShape>} />
           <ListItem selected title="Permitir acesso de utilização" onPress={toggle} chevron={false} trailing={<Switch testID="usage-switch" value={state.usage} onValueChange={toggle} accessibilityLabel="Permitir acesso de utilização" />} />
         </ListGroup>
         <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16 }}>

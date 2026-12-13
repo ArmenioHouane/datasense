@@ -31,6 +31,9 @@ export type RootStackParamList = {
   SettingsSim: undefined;
   SettingsPrivacy: undefined;
   SettingsAbout: undefined;
+  SettingsDiagnostics: undefined;
+  SettingsBackground: undefined;
+  Legal: { doc: 'privacy' | 'terms' | 'licenses' };
 };
 
 export type RootScreenProps<T extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, T>;

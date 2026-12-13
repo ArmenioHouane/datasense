@@ -1,3 +1,4 @@
+import { APP_VERSION } from '@/config/appInfo';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -108,7 +109,12 @@ export function AccountScreen({ navigation }: RootScreenProps<'Account'>) {
             </Touchable>
           </View>
           <View style={{ height: 1, backgroundColor: colors.outlineVariant, marginHorizontal: 16, marginVertical: 6 }} />
-          <Text variant="bodySmall" color="onSurfaceVariant" align="center" style={{ marginTop: 8 }}>Política de privacidade  •  Termos de serviço  •  v1.0.0</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+            <Touchable testID="acct-privacy" accessibilityRole="link" accessibilityLabel="Política de privacidade" onPress={() => navigation.navigate('Legal', { doc: 'privacy' })}><Text variant="bodySmall" color="primary">Política de privacidade</Text></Touchable>
+            <Text variant="bodySmall" color="onSurfaceVariant">•</Text>
+            <Touchable testID="acct-terms" accessibilityRole="link" accessibilityLabel="Termos de serviço" onPress={() => navigation.navigate('Legal', { doc: 'terms' })}><Text variant="bodySmall" color="primary">Termos de serviço</Text></Touchable>
+            <Text variant="bodySmall" color="onSurfaceVariant">• v{APP_VERSION}</Text>
+          </View>
         </ScrollView>
       </View>
       <EditProfileSheet visible={edit} onClose={() => setEdit(false)} />

@@ -25,11 +25,14 @@ import { BehaviorScreen } from '@/screens/usage/BehaviorScreen';
 import { InsightsScreen } from '@/screens/insights/InsightsScreen';
 import { AskScreen } from '@/screens/ask/AskScreen';
 import { SettingsScreen } from '@/screens/settings/SettingsScreen';
+import { LegalScreen } from '@/screens/settings/LegalScreen';
 import { AppearanceScreen } from '@/screens/settings/AppearanceScreen';
 import { AlertsScreen } from '@/screens/settings/AlertsScreen';
 import { SimScreen } from '@/screens/settings/SimScreen';
 import { PrivacyScreen } from '@/screens/settings/PrivacyScreen';
 import { AboutScreen } from '@/screens/settings/AboutScreen';
+import { DiagnosticsScreen } from '@/screens/settings/DiagnosticsScreen';
+import { BackgroundScreen } from '@/screens/settings/BackgroundScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<TabParamList>();
@@ -93,6 +96,9 @@ export function RootNavigator() {
             <Stack.Screen name="SettingsSim" component={SimScreen} />
             <Stack.Screen name="SettingsPrivacy" component={PrivacyScreen} />
             <Stack.Screen name="SettingsAbout" component={AboutScreen} />
+            <Stack.Screen name="SettingsDiagnostics" component={DiagnosticsScreen} />
+            <Stack.Screen name="SettingsBackground" component={BackgroundScreen} />
+            <Stack.Screen name="Legal" component={LegalScreen} />
           </Stack.Group>
         </>
       )}

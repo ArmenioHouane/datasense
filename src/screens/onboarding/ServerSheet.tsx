@@ -10,7 +10,14 @@ import { snackbar } from '@/store/snackbar';
 export function ServerLink() {
   const url = useServerStore((s) => s.url);
   const [open, setOpen] = useState(false);
-  if (!SERVER_SWITCH) return null;
+  if (!SERVER_SWITCH) {
+    // Versão para utilizadores: só avisa de que os dados ficam neste telemóvel (não há cópia de segurança).
+    return isLocalUrl(url) ? (
+      <Text variant="bodySmall" color="onSurfaceVariant" align="center" style={{ marginTop: 16 }}>
+        Os teus dados ficam apenas neste telemóvel. Se desinstalares a app ou trocares de telemóvel, perdem-se.
+      </Text>
+    ) : null;
+  }
   return (
     <View style={{ alignItems: 'center', marginTop: 16 }}>
       <Text variant="bodySmall" color="onSurfaceVariant" align="center">{isLocalUrl(url) ? 'Modo local: os dados ficam neste telemóvel' : `Servidor: ${url.replace(/^https?:\/\//, '')}`}</Text>

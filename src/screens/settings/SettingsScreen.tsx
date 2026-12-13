@@ -1,3 +1,4 @@
+import { APP_VERSION } from '@/config/appInfo';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Button, Dialog, EmptyState, LeadingIcon, ListGroup, ListItem, Radio, Scaffold, SearchBar, SectionHeader, Text, Touchable, type IconName } from '@/components';
@@ -13,8 +14,7 @@ import { FeedbackSheet } from './sheets';
 export const LANGUAGES: { id: Settings['language']; label: string }[] = [
   { id: 'pt-MZ', label: 'Português (Moçambique)' },
   { id: 'pt-PT', label: 'Português (Portugal)' },
-  { id: 'en', label: 'English' },
-  { id: 'ts', label: 'Xichangana (beta)' },
+  // Inglês e Xichangana só entram quando houver tradução real.
 ];
 
 type Entry = { icon: IconName; title: string; subtitle: string; keywords: string; to?: keyof RootStackParamList; action?: 'profile' | 'language' | 'units' | 'feedback' };
@@ -36,7 +36,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
     ['Conta', [{ icon: 'person', title: 'Perfil', subtitle: `${user.name} · ${user.phoneMasked}`, keywords: 'nome perfil conta email', action: 'profile' }, { icon: 'password', title: 'Segurança', subtitle: 'Palavra-passe e dispositivos com sessão', keywords: 'palavra-passe senha sessões dispositivos segurança', to: 'SettingsPrivacy' }]],
     ['Geral', [
       { icon: 'palette', title: 'Aparência', subtitle: `Tema ${themeLabel} · ${SEEDS[settings.seed].label}`, keywords: 'tema escuro claro cor aparência dark', to: 'SettingsAppearance' },
-      { icon: 'language', title: 'Idioma', subtitle: LANGUAGES.find((l) => l.id === settings.language)!.label, keywords: 'idioma língua', action: 'language' },
+      { icon: 'language', title: 'Idioma', subtitle: (LANGUAGES.find((l) => l.id === settings.language) ?? LANGUAGES[0]!).label, keywords: 'idioma língua', action: 'language' },
       { icon: 'textFields', title: 'Unidades', subtitle: `${settings.unit === 'auto' ? 'Automático (MB/GB)' : 'Sempre MB'} · ${settings.decimals} casas decimais`, keywords: 'unidades mb gb decimais', action: 'units' },
     ]],
     ['Pacotes e operadora', [
@@ -44,8 +44,9 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
       { icon: 'list', title: 'Catálogo de pacotes', subtitle: catalog ? `${catalog.packages.filter((p) => !p.retired).length} pacotes · versão ${catalog.version}${updatedAt ? '' : ' (em cache)'}` : 'A carregar…', keywords: 'catálogo pacotes preços', to: 'SettingsSim' },
     ]],
     ['Alertas', [{ icon: 'notificationsActive', title: 'Notificações e alertas', subtitle: `${alertsOn} ativos · aviso a ${settings.lowBalancePct}%`, keywords: 'alertas notificações expiração saldo silêncio', to: 'SettingsAlerts' }]],
+    ['Medição', [{ icon: 'sync', title: 'Medição em segundo plano', subtitle: 'Estado, última execução e bateria', keywords: 'medição segundo plano bateria tecno infinix itel xiaomi parada', to: 'SettingsBackground' }]],
     ['Privacidade', [{ icon: 'privacy', title: 'Dados e privacidade', subtitle: 'Exportar, apagar, permissões', keywords: 'privacidade dados exportar apagar permissões', to: 'SettingsPrivacy' }]],
-    ['Sobre', [{ icon: 'info', title: 'Sobre o DataSense', subtitle: 'Versão 1.0.0', keywords: 'sobre versão licenças', to: 'SettingsAbout' }, { icon: 'feedback', title: 'Ajuda e feedback', subtitle: 'Sugestões, erros, preços', keywords: 'ajuda feedback suporte', action: 'feedback' }]],
+    ['Sobre', [{ icon: 'info', title: 'Sobre o DataSense', subtitle: `Versão ${APP_VERSION}`, keywords: 'sobre versão licenças', to: 'SettingsAbout' }, { icon: 'feedback', title: 'Ajuda e feedback', subtitle: 'Sugestões, erros, preços', keywords: 'ajuda feedback suporte', action: 'feedback' }, { icon: 'info', title: 'Diagnóstico', subtitle: 'Estado da sincronização e eventos recentes', keywords: 'diagnóstico erros relatório sincronização', to: 'SettingsDiagnostics' }]],
   ];
   const needle = q.toLowerCase().trim();
   const filtered = groups.map(([g, list]) => [g, list.filter((e) => !needle || `${e.title} ${e.keywords}`.toLowerCase().includes(needle))] as const).filter(([, l]) => l.length);
