@@ -6,6 +6,8 @@ import type { ColorRole } from '@/theme/colors';
 import { Button, ExpressiveShape, Icon, Text, type IconName, type ShapeName } from '@/components';
 import { useDeviceStore } from '@/store/device';
 import { useSessionStore } from '@/store/session';
+import { useAction } from '@/rn/resource';
+import { snackbar } from '@/store/snackbar';
 import type { RootScreenProps } from '@/navigation/types';
 
 type Blob = { shape: ShapeName; bg: ColorRole; fg: ColorRole; icon: IconName; size: number; x: number; y: number };
@@ -22,6 +24,7 @@ export function WelcomeScreen({ navigation }: RootScreenProps<'Welcome'>) {
   const page = useDeviceStore((s) => s.welcomePage);
   const setPage = useDeviceStore((s) => s.setWelcomePage);
   const reason = useSessionStore((s) => s.reason);
+  const guest = useAction(() => useSessionStore.getState().continueAsGuest(), snackbar);
   const ref = useRef<ScrollView>(null);
   const x = useRef(new Animated.Value(page * width)).current;
   const go = (p: number) => {
@@ -63,6 +66,7 @@ export function WelcomeScreen({ navigation }: RootScreenProps<'Welcome'>) {
           <Button testID="welcome-login" label="Já tenho conta" variant="outlined" style={{ flex: 1 }} onPress={() => navigation.navigate('Login')} />
           <Button testID="welcome-next" label={page < PAGES.length - 1 ? 'Seguinte' : 'Criar conta'} trailingIcon="forward" style={{ flex: 1 }} onPress={() => (page < PAGES.length - 1 ? go(page + 1) : navigation.navigate('Register'))} />
         </View>
+        <Button testID="welcome-guest" label="Continuar como convidado" variant="text" fullWidth loading={guest.busy} style={{ marginTop: 8 }} onPress={() => void guest.run()} />
       </View>
     </View>
   );

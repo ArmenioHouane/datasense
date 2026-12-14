@@ -33,6 +33,27 @@ export const secureTokenStore: TokenStore = {
   },
 };
 
+/** Credenciais geradas do modo convidado (só neste telemóvel, no Keystore). */
+const GUEST_KEY = 'ds.guest.v1';
+export type GuestCreds = { phone: string; password: string };
+export const guestStore = {
+  async get(): Promise<GuestCreds | null> {
+    try {
+      const raw = secure ? await SecureStore.getItemAsync(GUEST_KEY) : await AsyncStorage.getItem(GUEST_KEY);
+      return raw ? (JSON.parse(raw) as GuestCreds) : null;
+    } catch {
+      return null;
+    }
+  },
+  async set(c: GuestCreds | null) {
+    if (secure) {
+      if (c) await SecureStore.setItemAsync(GUEST_KEY, JSON.stringify(c), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      else await SecureStore.deleteItemAsync(GUEST_KEY);
+    } else if (c) await AsyncStorage.setItem(GUEST_KEY, JSON.stringify(c));
+    else await AsyncStorage.removeItem(GUEST_KEY);
+  },
+};
+
 /** Testes: esquece o valor em memória (simula reiniciar a app). */
 export function resetTokenMemory() {
   mem = undefined;

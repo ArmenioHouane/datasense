@@ -1,8 +1,8 @@
-/** Ring buffer local de eventos (últimos 200) + captura de erros JS não tratados. Nada sai daqui sem opt-in (ver send.ts). */
+/** Ring buffer local de eventos (últimos 500, guardados no telemóvel) + captura de erros JS não tratados. Nada sai daqui sem opt-in (ver send.ts). */
 export type DiagLevel = 'info' | 'warn' | 'error';
 export type DiagEvent = { at: number; level: DiagLevel; area: string; message: string };
 
-const MAX_EVENTS = 200;
+const MAX_EVENTS = 500;
 const buffer: DiagEvent[] = [];
 const listeners = new Set<(e: DiagEvent) => void>();
 
@@ -17,6 +17,13 @@ export function logEvent(level: DiagLevel, area: string, message: string): void 
       /* um ouvinte nunca pode partir o registo */
     }
   }
+}
+
+/** Repõe eventos de sessões anteriores (do mais antigo para o mais recente), antes dos já registados. */
+export function hydrateEvents(old: DiagEvent[]): void {
+  const valid = old.filter((e) => e && typeof e.at === 'number' && typeof e.message === 'string');
+  buffer.unshift(...valid);
+  if (buffer.length > MAX_EVENTS) buffer.splice(0, buffer.length - MAX_EVENTS);
 }
 
 /** Do mais recente para o mais antigo. */

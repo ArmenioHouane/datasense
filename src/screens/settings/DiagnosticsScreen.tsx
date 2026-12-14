@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import { Button, LeadingIcon, ListGroup, ListItem, Scaffold, SectionHeader, Text } from '@/components';
 import { APP_VERSION } from '@/config/appInfo';
 import { getEvents, logEvent, type DiagEvent } from '@/diagnostics';
@@ -32,6 +32,26 @@ export function DiagnosticsScreen(_: RootScreenProps<'SettingsDiagnostics'>) {
       ...events.map((e) => `${new Date(e.at).toISOString()} [${e.level}] ${e.area}: ${e.message}`),
     ].join('\n');
 
+  /** Relatório completo em JSON: estado, aparelho e todos os eventos guardados. Sem telefone, nome ou ids. */
+  const exportJson = async () => {
+    try {
+      const all = getEvents();
+      const payload = {
+        generatedAt: new Date().toISOString(),
+        appVersion: APP_VERSION,
+        platform: Platform.OS,
+        osVersion: String(Platform.Version),
+        model: (Platform.constants as { Model?: string } | undefined)?.Model ?? null,
+        state: { usageSyncedAt: usageSyncedAt ?? null, usageError: usageError ?? null, pendingOps: pending, catalogVersion: catalog?.version ?? null, catalogUpdatedAt: catalogAt ?? null },
+        counts: { error: all.filter((e) => e.level === 'error').length, warn: all.filter((e) => e.level === 'warn').length, info: all.filter((e) => e.level === 'info').length },
+        events: all.map((e) => ({ at: new Date(e.at).toISOString(), level: e.level, area: e.area, message: e.message })),
+      };
+      await Share.share({ title: `datasense-logs-${payload.generatedAt.slice(0, 10)}.json`, message: JSON.stringify(payload, null, 2) });
+    } catch (e) {
+      snackbar(e instanceof Error ? e.message : 'Não foi possível exportar os logs');
+    }
+  };
+
   const copy = async () => {
     try {
       await Share.share({ title: 'Relatório DataSense', message: report() });
@@ -60,6 +80,7 @@ export function DiagnosticsScreen(_: RootScreenProps<'SettingsDiagnostics'>) {
         </ListGroup>
       )}
       <Button testID="diag-copy" label="Copiar relatório" icon="share" style={{ marginTop: 16 }} onPress={() => void copy()} />
+      <Button testID="diag-json" label="Exportar logs (JSON)" icon="download" variant="tonal" style={{ marginTop: 8 }} onPress={() => void exportJson()} />
       <Button label="Atualizar" variant="text" style={{ marginTop: 8 }} onPress={() => { logEvent('info', 'diagnostics', 'Lista atualizada'); setEvents(getEvents()); }} />
     </Scaffold>
   );
