@@ -231,8 +231,15 @@ test('caixa de entrada: saldo sem nome com dois pacotes ativos da mesma operador
 });
 
 test('SMS colada sem remetente nem nome da operadora: se não bater com a operadora da conta, procura nas outras', () => {
-  const r = analyzeSms({ body: 'Activaste 680MB por 20MT com sucesso, válido 1 dia.' }, cat, { defaultOperator: 'tmcel', now: NOW });
-  assert.equal(r.packageId, 'v-diario20');
+  const r = analyzeSms({ body: 'Activaste 6.5GB por 200MT com sucesso, válido 7 dias.' }, cat, { defaultOperator: 'tmcel', now: NOW });
+  assert.equal(r.packageId, 'v-semanal200');
+  // «680 MB · 20 MT · 1 dia» existe na Vodacom e na Movitel: sem remetente é ambíguo (o utilizador escolhe)…
+  const amb = analyzeSms({ body: 'Activaste 680MB por 20MT com sucesso, válido 1 dia.' }, cat, { defaultOperator: 'tmcel', now: NOW });
+  assert.equal(amb.packageId, null);
+  assert.deepEqual([...amb.candidates].sort(), ['m-diario20', 'v-diario20']);
+  // …e com a conta na Movitel, a operadora da conta desempata.
+  const mine = analyzeSms({ body: 'Activaste 680MB por 20MT com sucesso, válido 1 dia.' }, cat, { defaultOperator: 'movitel', now: NOW });
+  assert.equal(mine.packageId, 'm-diario20');
   const own = analyzeSms({ body: 'Compraste 800MB por 20MT, válido 1 dia.' }, cat, { defaultOperator: 'tmcel', now: NOW });
   assert.equal(own.packageId, 't-netgirodiario20');
 });
