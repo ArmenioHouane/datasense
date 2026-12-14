@@ -45,7 +45,7 @@ test('fluxo completo: registo → sessão → catálogo → registar → histór
     assert.equal(session.state.status, 'signedIn');
 
     const cat = await api.catalog();
-    assert.equal(cat!.packages.filter((p) => !p.retired).length, 53);
+    assert.equal(cat!.packages.filter((p) => !p.retired).length, 63);
 
     const t0 = Date.now();
     const chk = await api.records.check('v-semanal200', t0 - 2 * H);

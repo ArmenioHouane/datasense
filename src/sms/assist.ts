@@ -6,8 +6,7 @@
  * construída a partir desses campos e a cruza com o catálogo. O utilizador confirma sempre.
  */
 import type { OperatorId } from '../api/types';
-import type { InboxMessage } from './detect';
-import type { Unrecognized } from './detect';
+import type { InboxMessage, Unrecognized } from './detect';
 
 export type AiFields = {
   kind: 'activation' | 'balance' | 'other';

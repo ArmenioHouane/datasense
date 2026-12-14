@@ -15,6 +15,10 @@ const mockNative = {
   scheduleBackgroundSync: jest.fn(),
   cancelBackgroundSync: jest.fn(),
   getSnapshot: jest.fn((): unknown => null),
+  scheduleSmsNightly: jest.fn(),
+  cancelSmsNightly: jest.fn(),
+  markSmsScanned: jest.fn(),
+  getSmsNightlyStatus: jest.fn((): unknown => null),
   openBatterySettings: jest.fn(() => true),
   addListener: jest.fn(() => ({ remove: jest.fn() })),
 };
@@ -23,7 +27,7 @@ jest.mock('../../modules/datasense-native', () => ({ __esModule: true, default: 
 // device.ts lê Platform.OS ao carregar: definir antes de o importar.
 Object.defineProperty(Platform, 'OS', { get: () => 'android', configurable: true });
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { checkBalanceByUssd, getSimCards, scheduleBackgroundSync, cancelBackgroundSync, readSnapshot, openBatterySettings } = require('../native/device') as typeof import('../native/device');
+const { checkBalanceByUssd, getSimCards, scheduleBackgroundSync, cancelBackgroundSync, readSnapshot, openBatterySettings, scheduleSmsNightly, cancelSmsNightly, markSmsScanned, readSmsNightlyStatus } = require('../native/device') as typeof import('../native/device');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { USSD } = require('../native/ussd') as typeof import('../native/ussd');
 
@@ -98,4 +102,21 @@ test('2.º plano: definições de bateria devolvem o resultado do módulo (false
     throw new Error('x');
   });
   expect(openBatterySettings()).toBe(false);
+});
+
+test('verificação diária de SMS: passa os remetentes ao módulo; falhas nunca rebentam', () => {
+  scheduleSmsNightly(['vodacom', '155']);
+  expect(mockNative.scheduleSmsNightly).toHaveBeenCalledWith(['vodacom', '155']);
+  markSmsScanned(123);
+  expect(mockNative.markSmsScanned).toHaveBeenCalledWith(123);
+  cancelSmsNightly();
+  expect(mockNative.cancelSmsNightly).toHaveBeenCalledTimes(1);
+  const st = { lastRunAt: 5, lastCount: 2, notified: true, lastError: null };
+  mockNative.getSmsNightlyStatus.mockReturnValueOnce(st);
+  expect(readSmsNightlyStatus()).toEqual(st);
+  expect(readSmsNightlyStatus()).toBeNull();
+  mockNative.scheduleSmsNightly.mockImplementationOnce(() => {
+    throw new Error('ERR_NO_CONTEXT');
+  });
+  expect(() => scheduleSmsNightly([])).not.toThrow();
 });

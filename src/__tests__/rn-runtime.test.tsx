@@ -27,7 +27,7 @@ test('com o URL do React Native como global, todas as rotas continuam a responde
     t = (await api.auth.register({ name: 'Rita', phone, password: 'segura123', operator: 'movitel' })).tokens;
     expect((await api.me.get()).user.name).toBe('Rita');
     expect((await api.records.list('loss')).records).toEqual([]);
-    expect((await api.catalog())!.packages.filter((p) => !p.retired).length).toBe(53);
+    expect((await api.catalog())!.packages.filter((p) => !p.retired).length).toBe(63);
     const now = Date.now();
     expect((await api.usage.apps(now - 86_400_000, now)).apps).toEqual([]);
   } finally {
