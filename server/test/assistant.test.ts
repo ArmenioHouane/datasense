@@ -10,6 +10,7 @@ import { openDb } from '../src/db.ts';
 import { startServer } from '../src/server.ts';
 import { createKiloClient, LlmError, type LlmClient, type LlmEvent, type LlmRequest } from '../src/assistant/kilo.ts';
 import { TOOL_NAMES, OPENAI_TOOLS } from '../src/assistant/prompt.ts';
+import { parseSmsAssist } from '../src/routes/assistant.ts';
 
 const M1 = 'meta/muse-ember-1.1:free';
 const M2 = 'nvidia/nemotron-3.5-super-vl:free';
@@ -469,4 +470,13 @@ test('kilo: timeout do primeiro chunk e abort externo', async () => {
     const c2 = createKiloClient({ kiloApiKey: 'k', kiloBaseUrl: k.url });
     await assert.rejects(collect(c2.chat(baseReq(true), ac.signal)), (e: any) => e instanceof LlmError && e.kind === 'aborted');
   } finally { await k.close(); }
+});
+
+test('sms/assist: só aceita o objeto esperado e limpa valores absurdos', () => {
+  const ok = parseSmsAssist('Claro! {"kind":"activation","packageName":"Diário 20","volumeMb":680,"bonusMb":null,"priceMt":20,"validityDays":1,"validityHours":null,"remainingMb":null} Espero ter ajudado.');
+  assert.deepEqual(ok, { kind: 'activation', packageName: 'Diário 20', volumeMb: 680, bonusMb: null, priceMt: 20, validityDays: 1, validityHours: null, remainingMb: null });
+  assert.equal(parseSmsAssist('não sei'), null);
+  assert.equal(parseSmsAssist('{isto não é json}'), null);
+  const weird = parseSmsAssist('{"kind":"hack","packageName":"  ","volumeMb":-5,"priceMt":"20","validityDays":99999,"remainingMb":1e12}');
+  assert.deepEqual(weird, { kind: 'other', packageName: null, volumeMb: null, bonusMb: null, priceMt: null, validityDays: null, validityHours: null, remainingMb: null });
 });

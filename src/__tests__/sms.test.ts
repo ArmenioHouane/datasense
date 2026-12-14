@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import CATALOG from './fixtures/catalog.json';
 import type { DataPackage, Operator, PackageRecord } from '../api/types';
 import { buildDetections, smsKey } from '../sms/detect';
+import { safeSender, sanitizeSms } from '../sms/sanitize';
 import { analyzeSms, extractVolumes, extractValidUntil, looksLikeOperatorSms, norm, type SmsInput } from '../sms/parse';
 
 const cat = CATALOG as unknown as { packages: DataPackage[]; operators: Operator[] };
@@ -172,8 +173,19 @@ test('pacotes retirados ou de outra operadora nunca são escolhidos', () => {
   const r = a('Ilimitado 200 ativado: 5GB por 200MT, 7 dias.', 'Tmcel');
   assert.notEqual(r.packageId, 't-ilimitado200');
   const m = a('Movitel: Pacote M500 ativado. 6GB válidos por 30 dias.', 'Movitel');
-  assert.equal(m.packageId, null, 'Movitel sem catálogo oficial');
   assert.equal(m.operator, 'movitel');
+  // Sem nome conhecido, só pode casar por atributos e sempre com um pacote vendável da própria Movitel.
+  assert.ok(m.packageId === null || m.packageId.startsWith('m-'), 'nunca de outra operadora');
+  if (m.packageId) assert.equal(m.matchedBy, 'attributes');
+});
+
+test('Movitel: o remetente decide a operadora quando o pacote existe em mais do que uma', () => {
+  // «Diário 20 · 680 MB · 1 dia» existe na Vodacom e na Movitel (tabela do *155#).
+  const r = a('Pacote Diário 20 ativado com sucesso. 680MB válidos 1 dia.', 'Movitel');
+  assert.equal(r.operator, 'movitel');
+  assert.equal(r.packageId, 'm-diario20');
+  const h = a('Hora 5 ativado: 175MB válidos por 6 horas.', 'Movitel');
+  assert.equal(h.packageId, 'm-hora5');
 });
 
 /* -------- deteção na caixa de entrada -------- */
@@ -223,4 +235,29 @@ test('SMS colada sem remetente nem nome da operadora: se não bater com a operad
   assert.equal(r.packageId, 'v-diario20');
   const own = analyzeSms({ body: 'Compraste 800MB por 20MT, válido 1 dia.' }, cat, { defaultOperator: 'tmcel', now: NOW });
   assert.equal(own.packageId, 't-netgirodiario20');
+});
+
+/* -------- limpeza de SMS antes de sair do ecrã -------- */
+
+test('sanitizeSms: tira nomes, números, códigos e e-mails; mantém pacote, volumes e preços', () => {
+  const out = sanitizeSms('Caro Armenio, o pacote Diário 20 (680MB, 20MT) foi ativado. Ref: AB12CD34. Tel 84 123 4567 / 258841234567. a@b.co.mz');
+  assert.match(out, /Caro \[nome\]/);
+  assert.match(out, /Diário 20 \(680MB, 20MT\)/);
+  assert.doesNotMatch(out, /Armenio|AB12CD34|123 4567|258841234567|a@b/);
+  assert.match(out, /\[código\]/);
+  assert.match(out, /\[número\]/);
+  assert.match(out, /\[email\]/);
+});
+
+test('sanitizeSms: volumes em bytes e palavras comuns não são apagados', () => {
+  assert.match(sanitizeSms('Restam 536870912 bytes.'), /536870912 bytes/);
+  assert.equal(sanitizeSms('Olá a todos. Caro cliente, saldo 1.5GB'), 'Olá a todos. Caro cliente, saldo 1.5GB');
+  assert.ok(sanitizeSms('x'.repeat(2000)).length <= 400);
+});
+
+test('safeSender: remetentes de pessoas não se partilham, os das operadoras sim', () => {
+  assert.equal(safeSender('+258 84 123 4567'), null);
+  assert.equal(safeSender('841234567'), null);
+  assert.equal(safeSender('Movitel'), 'Movitel');
+  assert.equal(safeSender('155'), '155');
 });

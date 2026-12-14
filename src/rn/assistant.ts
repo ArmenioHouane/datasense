@@ -12,7 +12,7 @@ export const assistantRelayUrl = () => (process.env.EXPO_PUBLIC_ASSISTANT_URL ??
 /** Modo local sem relay configurado → o assistente fica indisponível (usa o “Perguntar” clássico). */
 export const assistantReachable = () => !isLocalUrl(getApiUrl()) || assistantRelayUrl() !== '';
 
-const installId = () => getInstallId({ read: () => readJson<string>(INSTALL_ID_KEY), write: (v) => writeJson(INSTALL_ID_KEY, v) });
+export const installId = () => getInstallId({ read: () => readJson<string>(INSTALL_ID_KEY), write: (v) => writeJson(INSTALL_ID_KEY, v) });
 
 /** `fetch` com corpo em stream: `expo/fetch` no telemóvel; em último caso, o global. */
 async function streamingFetch(): Promise<typeof fetch> {

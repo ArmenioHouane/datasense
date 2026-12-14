@@ -8,7 +8,10 @@
  * Notas:
  * - Vodacom Mensal 1000: o cartão do site indica “7 dia(s)”, a tabela indica 30 dias — usamos 30 (como os restantes mensais).
  * - Tmcel MaxTurbo Ilimitado não entra: volume ilimitado (nada a medir nem a expirar) e é contratado com equipamento.
- * - Movitel: sem catálogo oficial disponível — os pacotes anteriores (fonte não verificada) foram retirados.
+ * - Movitel: tabela lida no menu USSD *155# (capturas de ecrã de um cliente, 14/12/2026). Não vem do site oficial
+ *   (que não publica os valores em HTML), por isso a operadora fica «por validar». Os volumes em GB do menu
+ *   («1.5G», «3.2G», «6.1G», «16.2G») foram convertidos com 1 GB = 1024 MB, como na Vodacom. Os pacotes anteriores
+ *   (fonte não verificada) continuam retirados. A tabela tinha «#. Seguinte»: pode haver mais pacotes por ver.
  *
  * Ao alterar preços/volumes: mudar CATALOG_VERSION (o cliente revalida com ETag).
  */
@@ -85,6 +88,8 @@ type RawOperator = Omit<Operator, 'id' | 'categories'> & {
 
 const V_ACT = '*111# › 5 Internet › escolher a validade';
 const V_SOCIAL = '*111# › 5 Internet › 1 WFTTI+';
+// O menu principal do *155# tem «3.Internet»; a tabela de pacotes vem daí (o submenu «SHOO!» tem Internet, Redes Sociais e Serviço de Dados).
+const M_ACT = '*155# › 3 Internet › escolher o pacote';
 const T_NETGIRO = '*123# › 2 NetGiro';
 
 const RAW: Record<OperatorId, RawOperator> = {
@@ -167,9 +172,41 @@ const RAW: Record<OperatorId, RawOperator> = {
     brandColor: '#F7A600',
     ussd: '*155#',
     official: false,
-    source: 'Catálogo oficial da Movitel ainda não disponível',
+    source: 'Menu USSD *155# (capturas de ecrã, 14/12/2026) · por validar com a Movitel',
     smsSenders: ['movitel', '155'],
-    categories: [],
+    categories: [
+      {
+        name: 'Diário',
+        plan: 'prepaid',
+        activation: M_ACT,
+        packages: [
+          { name: 'Hora 5', price: 5, mb: 175, h: 6, aliases: ['por hora 5', 'pacote hora'] },
+          { name: 'Diário 5', price: 5, mb: 180, d: 1 },
+          { name: 'Diário 10', price: 10, mb: 365, d: 1 },
+          { name: 'Diário 20', price: 20, mb: 680, d: 1 },
+        ],
+      },
+      {
+        name: 'Semanal',
+        plan: 'prepaid',
+        activation: M_ACT,
+        packages: [
+          { name: 'Semanal 20', price: 20, mb: 600, d: 7 },
+          { name: 'Semanal 50', price: 50, mb: 1536, d: 7 },
+          { name: 'Semanal 100', price: 100, mb: 3277, d: 7 },
+        ],
+      },
+      {
+        name: 'Mensal',
+        plan: 'prepaid',
+        activation: M_ACT,
+        packages: [
+          { name: 'Mensal 100', price: 100, mb: 3072, d: 30 },
+          { name: 'Mensal 200', price: 200, mb: 6246, d: 30 },
+          { name: 'Mensal 500', price: 500, mb: 16589, d: 30 },
+        ],
+      },
+    ],
   },
   tmcel: {
     name: 'Tmcel',
@@ -255,7 +292,7 @@ const RETIRED: (Omit<Raw, 'apps' | 'bonusMb' | 'aliases' | 'label'> & { op: Oper
 ];
 
 /** Versão do catálogo — mudar sempre que preços ou pacotes mudem (o cliente usa ETag). */
-export const CATALOG_VERSION = '2026-12-11';
+export const CATALOG_VERSION = '2026-12-14';
 
 export function packageId(op: OperatorId, name: string): string {
   return op[0] + '-' + name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');

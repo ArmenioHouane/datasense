@@ -161,7 +161,7 @@ Há três caminhos, do mais direto ao mais manual:
 |---|---|---|
 | Vodacom | Diário (incl. Hora 5), Semanal, Mensal, Infinito, **Sociais** (WhatsApp, WhatsApp & Facebook, YouTube, WFTTI) — 29 | Volumes em MB da tabela oficial; ativar com `*111# › 5`. Mensal 1000: o cartão do site diz “7 dias”, a tabela 30 — usa-se 30 |
 | Tmcel | **NetGiro** Diário/Semanal/Mensal/Sem validade (com bónus Happy Hour 18h–6h) e **MaxControle** (pós-pago) — 24 | MaxTurbo Ilimitado não entra: volume ilimitado e contratado com equipamento |
-| Movitel | — | Sem catálogo oficial. A app mede o consumo na mesma; registar pacotes fica indisponível até haver catálogo |
+| Movitel | `*155#` › 3 Internet | 10 pacotes (Hora 5 a Mensal 500) lidos das capturas do menu USSD, **por validar** com a Movitel; a tabela tinha «#. Seguinte», pode haver mais |
 
 - Pacotes retirados ficam no servidor marcados `retired`: os registos antigos continuam legíveis, mas já não se podem registar.
 - O consumo é atribuído com as regras de cada pacote: **ofertas sociais só contam as suas apps**; o **bónus NetGiro** é gasto primeiro entre as 18h e as 6h.
@@ -214,7 +214,7 @@ colando a SMS ou com *Partilhar → DataSense*.
 |---|---|---|
 | Códigos USSD de saldo | `src/native/ussd.ts › USSD.balance` | Confirmar com cada operadora um código de resposta única. Até lá, a app usa a sessão por acessibilidade ou o marcador |
 | Serviço de acessibilidade (USSD) | `modules/datasense-native/android/…/UssdAccessibilityService.kt` | A Play exige declaração de uso de acessibilidade; testar num telemóvel real |
-| Preços da Movitel | `server/src/domain/catalog.ts` | Validar com fonte oficial; mudar `CATALOG_VERSION` |
+| Preços da Movitel | `server/src/domain/catalog.ts` | Confirmar com a Movitel e ver a página «Seguinte» do menu; mudar `CATALOG_VERSION` |
 | Assinatura | Android Studio / EAS | O APK de teste usa a chave de debug; para a Play Store é preciso uma keystore de release |
 | Permissões restritas | Consola Google Play | Justificar `PACKAGE_USAGE_STATS`, `CALL_PHONE` e pedir exceção para `READ_SMS` |
 | Fonte Google Sans Flex (opcional) | `assets/fonts` + `expo-font` | Sem ela usa a fonte do sistema |

@@ -4,7 +4,7 @@ import type { DB } from '../db.ts';
 import { ApiError, badRequest } from '../http/errors.ts';
 import { V } from '../http/validate.ts';
 import { assertSessionActive, verifyAccess } from '../auth.ts';
-import { contextText, OPENAI_TOOLS, TOOL_NAMES, toOpenAIMessages, type AssistantMessage } from '../assistant/prompt.ts';
+import { contextText, OPENAI_TOOLS, TOOL_NAMES, toOpenAIMessages, type AssistantMessage, type OpenAIMessage } from '../assistant/prompt.ts';
 import { createKiloClient, modelStreams, type LlmClient, type LlmUsage } from '../assistant/kilo.ts';
 
 /**
@@ -268,4 +268,82 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
     };
     return { sse };
   }, { auth: false });
+
+  /**
+   * Ajuda a perceber UMA SMS que o leitor local não entendeu. O telemóvel envia o texto já limpo (sem números, códigos
+   * nem nomes) e só por toque do utilizador. Resposta: campos extraídos, que o telemóvel valida e cruza com o catálogo.
+   * Sem tools e sem streaming. Nunca se regista o texto nem a resposta.
+   */
+  router.add('POST', '/v1/sms/assist', async (c) => {
+    const who = identify(c);
+    if (!cfg.kiloApiKey && !injected) throw new ApiError(503, 'ASSISTANT_DISABLED', DISABLED_MSG);
+    const v = new V(c.body);
+    const text = v.str('text', { min: 8, max: SMS_ASSIST_MAX_CHARS });
+    const operator = v.str('operator', { optional: true, max: 40 });
+    v.done();
+    const key = `sms:${who.id}`;
+    if (!take(key, SMS_ASSIST_DAILY)) throw new ApiError(429, 'ASSISTANT_LIMIT', 'Atingiste o limite diário de pedidos de ajuda. Tenta novamente amanhã.');
+    const client = injected ?? (real ??= createKiloClient(cfg));
+    const messages: OpenAIMessage[] = [
+      { role: 'system', content: SMS_ASSIST_PROMPT },
+      { role: 'user', content: `Operadora provável: ${operator ?? 'desconhecida'}\nSMS:\n${text}` },
+    ];
+    const ac = new AbortController();
+    c.res?.on('close', () => ac.abort());
+    for (const model of cfg.assistantModels) {
+      const started = Date.now();
+      let out = '';
+      try {
+        for await (const ev of client.chat({ model, messages, tools: [], maxTokens: 400, stream: false }, ac.signal)) if (ev.type === 'text') out += ev.text;
+      } catch (e) {
+        log({ level: 'error', kind: 'sms_assist_model_failed', requestId: c.requestId, model, reason: String((e as { kind?: unknown })?.kind ?? 'error'), ms: Date.now() - started });
+        if (ac.signal.aborted) break;
+        continue;
+      }
+      const fields = parseSmsAssist(out);
+      if (fields) {
+        log({ level: 'info', kind: 'sms_assist_ok', requestId: c.requestId, model, ms: Date.now() - started });
+        return { body: fields };
+      }
+      log({ level: 'error', kind: 'sms_assist_bad_json', requestId: c.requestId, model, ms: Date.now() - started });
+    }
+    refund(key);
+    throw new ApiError(502, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE_MSG);
+  }, { auth: false });
+}
+
+const SMS_ASSIST_MAX_CHARS = 600;
+const SMS_ASSIST_DAILY = 20;
+
+const SMS_ASSIST_PROMPT = `Extrais dados de UMA SMS de uma operadora móvel de Moçambique (Vodacom, Movitel ou Tmcel) sobre pacotes de internet.
+O texto já vem sem números de telefone, códigos nem nomes ([número], [código], [nome]). Ignora esses marcadores.
+Responde APENAS com um objeto JSON, sem texto antes nem depois, com exatamente estes campos:
+{"kind":"activation"|"balance"|"other","packageName":string|null,"volumeMb":number|null,"bonusMb":number|null,"priceMt":number|null,"validityDays":number|null,"validityHours":number|null,"remainingMb":number|null}
+Regras:
+- kind "activation": a SMS confirma que um pacote foi ativado/comprado/renovado. "balance": informa o saldo de dados que resta. "other": qualquer outra coisa (publicidade, voz, dinheiro, erro).
+- Volumes em MB (1 GB = 1024 MB). priceMt em meticais. Validade em dias OU em horas (a outra a null).
+- Se um dado não estiver no texto, usa null. Nunca inventes valores nem adivinhes.`;
+
+/** Aceita só o objeto esperado; qualquer resposta fora do formato (ou com texto à volta) é recusada. */
+export function parseSmsAssist(raw: string): Record<string, unknown> | null {
+  const m = /\{[\s\S]*\}/.exec(raw);
+  if (!m) return null;
+  let o: unknown;
+  try {
+    o = JSON.parse(m[0]);
+  } catch {
+    return null;
+  }
+  if (!isObj(o)) return null;
+  const n = (x: unknown, max: number) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x <= max ? x : null);
+  return {
+    kind: o.kind === 'activation' || o.kind === 'balance' ? o.kind : 'other',
+    packageName: typeof o.packageName === 'string' && o.packageName.trim() ? o.packageName.trim().slice(0, 60) : null,
+    volumeMb: n(o.volumeMb, 2_000_000),
+    bonusMb: n(o.bonusMb, 2_000_000),
+    priceMt: n(o.priceMt, 100_000),
+    validityDays: n(o.validityDays, 400),
+    validityHours: n(o.validityHours, 9_600),
+    remainingMb: n(o.remainingMb, 2_000_000),
+  };
 }

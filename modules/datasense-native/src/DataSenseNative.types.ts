@@ -28,3 +28,6 @@ export type NativeSnapshot = {
   mobileBytesLast24h: number;
   topApps: { pkg: string; label: string; bytes: number }[];
 };
+
+/** Última verificação diária de SMS (≈ 22:00): quantas SMS de pacote encontrou e se avisou. */
+export type NativeSmsNightlyStatus = { lastRunAt: number; lastCount: number; notified: boolean; lastError: string | null };

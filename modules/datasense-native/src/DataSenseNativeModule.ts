@@ -1,5 +1,5 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo, NativeSnapshot } from './DataSenseNative.types';
+import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo, NativeSnapshot, NativeSmsNightlyStatus } from './DataSenseNative.types';
 
 declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> {
   hasUsageAccess(): boolean;
@@ -21,6 +21,10 @@ declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> 
   openFile(uri: string, mime: string): boolean;
   scheduleBackgroundSync(): void;
   cancelBackgroundSync(): void;
+  scheduleSmsNightly(senders: string[]): void;
+  cancelSmsNightly(): void;
+  markSmsScanned(at: number): void;
+  getSmsNightlyStatus(): NativeSmsNightlyStatus | null;
   getSnapshot(): NativeSnapshot | null;
   openBatterySettings(): boolean;
   getInitialSharedText(): string | null;

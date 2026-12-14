@@ -2,8 +2,11 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiError } from '../api/client';
-import { HAS_NATIVE, readInbox, requestSmsPermission, smsPermissionGranted } from '../native/device';
-import { buildDetections, type Detection } from '../sms/detect';
+import { cancelSmsNightly, HAS_NATIVE, markSmsScanned, readInbox, requestSmsPermission, scheduleSmsNightly, smsPermissionGranted } from '../native/device';
+import { logEvent, reportError } from '../diagnostics';
+import { callSmsAssist } from '../rn/smsAssist';
+import { parseAiFields, syntheticInbox } from '../sms/assist';
+import { buildDetections, findUnrecognized, type Detection, type Unrecognized } from '../sms/detect';
 import { useCatalogStore, pkgMap } from './catalog';
 import { useDataStore } from './data';
 import { useSessionStore } from './session';
@@ -28,6 +31,15 @@ type S = {
   detections: Detection[];
   /** Erro da última leitura (para mostrar ao utilizador). */
   error: string | null;
+  /** SMS de operadora que o leitor não percebeu (texto já limpo de dados pessoais; só no telemóvel). */
+  unrecognized: Unrecognized[];
+  /** O utilizador aceitou enviar texto limpo à IA quando pede ajuda (nunca é automático). */
+  aiConsent: boolean;
+  /** Chave da SMS em análise pela IA. */
+  assisting: string | null;
+  assist: (u: Unrecognized) => Promise<boolean>;
+  setAiConsent: (v: boolean) => void;
+  dismissUnrecognized: (key: string) => void;
   enable: () => Promise<boolean>;
   disable: () => void;
   refreshPermission: () => Promise<boolean>;
@@ -42,7 +54,7 @@ const MAX_HANDLED = 500;
 export const useSmsStore = create<S>()(
   persist(
     (set, get) => {
-      const markHandled = (key: string) => set((s) => ({ handled: [key, ...s.handled.filter((k) => k !== key)].slice(0, MAX_HANDLED), detections: s.detections.filter((d) => d.key !== key) }));
+      const markHandled = (key: string) => set((s) => ({ handled: [key, ...s.handled.filter((k) => k !== key)].slice(0, MAX_HANDLED), detections: s.detections.filter((d) => d.key !== key), unrecognized: s.unrecognized.filter((u) => u.key !== key) }));
       return {
         enabled: false,
         promptDismissed: false,
@@ -53,6 +65,40 @@ export const useSmsStore = create<S>()(
         scanning: false,
         detections: [],
         error: null,
+        unrecognized: [],
+        aiConsent: false,
+        assisting: null,
+        setAiConsent: (v) => set({ aiConsent: v }),
+        dismissUnrecognized: (key) => markHandled(key),
+        assist: async (u) => {
+          const catalog = useCatalogStore.getState().catalog;
+          const user = useSessionStore.getState().user;
+          if (get().assisting || !catalog || !user) return false;
+          set({ assisting: u.key });
+          try {
+            const fields = parseAiFields(await callSmsAssist({ text: u.body, operator: user.operator }));
+            const syn = fields ? syntheticInbox(u, fields, u.date) : null;
+            if (!syn) {
+              snackbar('A IA também não percebeu esta SMS.');
+              return false;
+            }
+            const found = buildDetections([syn], catalog, useDataStore.getState().records, { handled: new Set(get().handled), operator: user.operator, now: Date.now() });
+            if (!found.length) {
+              snackbar('Não encontrei nenhum pacote do catálogo que corresponda.');
+              return false;
+            }
+            // A chave continua a ser a da SMS original: confirmar não duplica e «tratada» esconde-a daqui.
+            const det: Detection = { ...found[0]!, key: u.key };
+            set((s) => ({ detections: [det, ...s.detections.filter((d) => d.key !== u.key)], unrecognized: s.unrecognized.filter((x) => x.key !== u.key) }));
+            return true;
+          } catch (e) {
+            reportError('sms-ai', e);
+            snackbar('Não foi possível falar com o assistente. Tenta mais tarde.');
+            return false;
+          } finally {
+            set({ assisting: null });
+          }
+        },
 
         refreshPermission: async () => {
           if (!HAS_NATIVE) return false;
@@ -77,7 +123,10 @@ export const useSmsStore = create<S>()(
           return true;
         },
 
-        disable: () => set({ enabled: false, detections: [] }),
+        disable: () => {
+          cancelSmsNightly();
+          set({ enabled: false, detections: [], unrecognized: [] });
+        },
 
         scan: async () => {
           const st = get();
@@ -92,13 +141,23 @@ export const useSmsStore = create<S>()(
             if (!useDataStore.getState().loaded) return 0;
             const now = Date.now();
             const inbox = await readInbox(now - 30 * 86_400_000, 400);
-            const detections = buildDetections(inbox, catalog, useDataStore.getState().records, { handled: new Set(get().handled), operator: user.operator, now });
-            set({ detections, lastScanAt: now, permission: 'granted' });
+            const opts = { handled: new Set(get().handled), operator: user.operator, now };
+            const detections = buildDetections(inbox, catalog, useDataStore.getState().records, opts);
+            const unrecognized = findUnrecognized(inbox, catalog, detections, opts);
+            set({ detections, unrecognized, lastScanAt: now, permission: 'granted' });
+            // Só contadores e remetentes de operadora: nunca o texto das SMS.
+            const senders = [...new Set(unrecognized.map((u) => u.sender).filter(Boolean))].slice(0, 5).join(', ');
+            logEvent('info', 'sms', `leitura: ${inbox.length} SMS · ${detections.length} por confirmar · ${unrecognized.length} não percebidas${senders ? ` (${senders})` : ''}`);
+            // A verificação diária das 22h só conta o que chegar depois desta leitura.
+            markSmsScanned(now);
+            scheduleSmsNightly(catalog.operators.flatMap((o) => o.smsSenders));
             return detections.length;
           } catch (e) {
             const code = (e as { code?: string } | null)?.code;
+            if (code === 'ERR_PERMISSION') cancelSmsNightly();
             if (code === 'ERR_PERMISSION') set({ permission: 'denied', enabled: false, detections: [], error: 'A autorização para ler SMS foi retirada.' });
             else set({ error: 'Não foi possível ler as SMS.' });
+            reportError('sms-scan', e);
             return 0;
           } finally {
             set({ scanning: false });
@@ -143,7 +202,7 @@ export const useSmsStore = create<S>()(
     {
       name: 'ds.sms.v1',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (s) => ({ enabled: s.enabled, handled: s.handled, lastScanAt: s.lastScanAt, promptDismissed: s.promptDismissed }),
+      partialize: (s) => ({ enabled: s.enabled, handled: s.handled, lastScanAt: s.lastScanAt, promptDismissed: s.promptDismissed, unrecognized: s.unrecognized, aiConsent: s.aiConsent }),
     },
   ),
 );

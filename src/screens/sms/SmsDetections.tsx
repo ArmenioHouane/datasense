@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { Button, Card, Icon, IconButton, LeadingIcon, ListGroup, ListItem, Radio, SectionHeader, Switch, Text } from '@/components';
 import { useTheme } from '@/theme/ThemeProvider';
 import { dateTime, formatGb, volumeLabel } from '@/domain/format';
 import { HAS_NATIVE } from '@/native/device';
 import { pkgMap, packageNotes, useCatalogStore } from '@/store/catalog';
 import { useSmsStore } from '@/store/sms';
-import type { Detection } from '@/sms/detect';
+import { assistantReachable } from '@/rn/assistant';
+import type { Detection, Unrecognized } from '@/sms/detect';
 
 /** Convite para ativar a leitura de SMS (Android, uma vez). */
 export function SmsPrompt() {
@@ -116,5 +117,62 @@ export function SmsToggleRow({ testID = 'sms-toggle' }: { testID?: string }) {
         trailing={<Switch testID={testID} value={enabled} onValueChange={(v) => (v ? void enable() : disable())} accessibilityLabel="Ler SMS das operadoras" />}
       />
     </ListGroup>
+  );
+}
+
+/**
+ * SMS de operadora que o leitor não percebeu. Fica recolhido numa linha discreta; ao abrir, mostra o texto já limpo
+ * (sem números, códigos nem nomes) e, se houver relay, deixa pedir ajuda à IA — só quando o utilizador toca.
+ */
+export function SmsUnrecognized() {
+  const list = useSmsStore((s) => s.unrecognized);
+  const [open, setOpen] = useState(false);
+  if (!list.length) return null;
+  return (
+    <View testID="sms-unrecognized">
+      <ListGroup>
+        <ListItem
+          leading={<LeadingIcon name="help" />}
+          title={`${list.length} ${list.length === 1 ? 'SMS que não percebi' : 'SMS que não percebi'}`}
+          subtitle={open ? 'O texto mostrado já não tem números nem nomes' : 'Toca para ver e, se quiseres, pedir ajuda'}
+          onPress={() => setOpen(!open)}
+        />
+      </ListGroup>
+      {open ? list.slice(0, 5).map((u) => <UnrecognizedCard key={u.key} u={u} />) : null}
+    </View>
+  );
+}
+
+function UnrecognizedCard({ u }: { u: Unrecognized }) {
+  const { colors } = useTheme();
+  const assist = useSmsStore((s) => s.assist);
+  const busy = useSmsStore((s) => s.assisting === u.key);
+  const consent = useSmsStore((s) => s.aiConsent);
+  const setConsent = useSmsStore((s) => s.setAiConsent);
+  const dismiss = useSmsStore((s) => s.dismissUnrecognized);
+  const ask = () => {
+    if (consent) return void assist(u);
+    Alert.alert(
+      'Pedir ajuda à IA?',
+      'Vai ser enviado o texto abaixo, sem números de telefone, códigos nem nomes. Mais nada sai do telemóvel e podes ignorar a resposta.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Enviar', onPress: () => { setConsent(true); void assist(u); } },
+      ],
+    );
+  };
+  return (
+    <Card testID={`unrec-${u.key}`} padding={16} style={{ gap: 10 }}>
+      <View style={{ backgroundColor: colors.surfaceContainer, borderRadius: 12, padding: 10 }}>
+        <Text variant="bodySmall" color="onSurfaceVariant">
+          {u.sender ? `${u.sender}: ` : ''}
+          {u.body}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label="Ignorar" variant="outlined" size="small" style={{ flex: 1 }} onPress={() => dismiss(u.key)} />
+        {assistantReachable() ? <Button testID={`unrec-ai-${u.date}`} label="Pedir ajuda à IA" icon="spark" size="small" style={{ flex: 2 }} loading={busy} onPress={ask} /> : null}
+      </View>
+    </Card>
   );
 }

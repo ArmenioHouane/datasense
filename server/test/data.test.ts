@@ -10,8 +10,12 @@ test('catálogo público com ETag', async () => {
     const c = await api.call('GET', '/v1/catalog');
     assert.equal(c.status, 200);
     const sellable = c.body.packages.filter((p: { retired: boolean }) => !p.retired);
-    assert.equal(sellable.length, 53, 'Vodacom 29 + Tmcel 24; Movitel sem catálogo oficial');
-    assert.equal(sellable.filter((p: { operator: string }) => p.operator === 'movitel').length, 0);
+    assert.equal(sellable.length, 63, 'Vodacom 29 + Tmcel 24 + Movitel 10 (menu *155#)');
+    assert.equal(sellable.filter((p: { operator: string }) => p.operator === 'movitel').length, 10);
+    const mDia20 = c.body.packages.find((p: { id: string }) => p.id === 'm-diario20');
+    assert.deepEqual([mDia20.price, mDia20.mb, mDia20.days], [20, 680, 1]);
+    const mHora = c.body.packages.find((p: { id: string }) => p.id === 'm-hora5');
+    assert.deepEqual([mHora.price, mHora.mb, mHora.hours], [5, 175, 6]);
     assert.ok(c.body.packages.some((p: { id: string; retired: boolean }) => p.id === 't-ilimitado200' && p.retired), 'retirados continuam legíveis');
     assert.equal(c.body.operators.length, 3);
     const s200 = c.body.packages.find((p: { id: string }) => p.id === 'v-semanal200');

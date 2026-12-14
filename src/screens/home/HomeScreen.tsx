@@ -1,5 +1,5 @@
 import type { IconName } from '@/components/icons/Icon';
-import { SmsDetections, SmsPrompt } from '../sms/SmsDetections';
+import { SmsDetections, SmsPrompt, SmsUnrecognized } from '../sms/SmsDetections';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -62,6 +62,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
         <Text variant="headlineMedium" style={{ marginHorizontal: 4, marginBottom: 16 }}>Olá, {user.name.split(' ')[0]}</Text>
         <StatusBanner offline={data.offline} pending={data.pendingOps.length} syncing={data.syncing} />
         <SmsDetections compact />
+        <SmsUnrecognized />
         {!data.loaded ? (
           data.error ? <EmptyState icon={data.offline ? 'cloudOff' : 'error'} title={data.offline ? 'Sem ligação' : 'Não foi possível carregar'} body={data.error.message} action="Tentar novamente" onAction={() => void data.refresh()} /> : <LoadingBlock />
         ) : !active ? (

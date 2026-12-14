@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { NavigationContainerRef } from '@react-navigation/native';
 import { useActiveRecord } from '@/hooks';
-import { addSharedTextListener, cancelBackgroundSync, getInitialSharedText, HAS_NATIVE, hasUsageAccess, notificationsGranted, scheduleBackgroundSync } from '@/native/device';
+import { addSharedTextListener, cancelBackgroundSync, cancelSmsNightly, getInitialSharedText, HAS_NATIVE, hasUsageAccess, notificationsGranted, scheduleBackgroundSync } from '@/native/device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { inQuietHours, planAlerts, shouldWarnLowBalance } from '@/native/alerts';
 import { formatGb } from '@/domain/format';
@@ -64,6 +64,7 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
     if (!HAS_NATIVE) return;
     if (status === 'signedOut') {
       cancelBackgroundSync();
+      cancelSmsNightly();
       return;
     }
     if (status !== 'signedIn') return;

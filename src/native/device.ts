@@ -1,7 +1,7 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import DataSenseNative from '../../modules/datasense-native';
 import type { OperatorId } from '../api/types';
-import type { NativeSnapshot } from '../../modules/datasense-native/src/DataSenseNative.types';
+import type { NativeSnapshot, NativeSmsNightlyStatus } from '../../modules/datasense-native/src/DataSenseNative.types';
 import { detectOperators, type DetectedSim } from './operator';
 import { parseUssdBalance, USSD, type UssdBalance } from './ussd';
 
@@ -162,6 +162,39 @@ export function readSnapshot(): NativeSnapshot | null {
     return null;
   }
 }
+/* ---------------- Verificação diária de SMS (≈ 22:00, sem abrir a app) ---------------- */
+
+/** Liga a verificação diária. `senders` = remetentes conhecidos das operadoras (do catálogo). Idempotente. */
+export function scheduleSmsNightly(senders: string[]): void {
+  try {
+    DataSenseNative?.scheduleSmsNightly(senders);
+  } catch {
+    /* sem módulo: tenta de novo na próxima abertura */
+  }
+}
+export function cancelSmsNightly(): void {
+  try {
+    DataSenseNative?.cancelSmsNightly();
+  } catch {
+    /* já cancelada */
+  }
+}
+/** Diz ao trabalho noturno que as SMS até `at` já foram lidas pela app. */
+export function markSmsScanned(at: number): void {
+  try {
+    DataSenseNative?.markSmsScanned(at);
+  } catch {
+    /* melhor esforço */
+  }
+}
+export function readSmsNightlyStatus(): NativeSmsNightlyStatus | null {
+  try {
+    return DataSenseNative?.getSmsNightlyStatus() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Abre as definições de bateria/arranque automático; false sem módulo ou se não abrir. */
 export function openBatterySettings(): boolean {
   try {

@@ -6,6 +6,7 @@ import { getEvents, logEvent, type DiagEvent } from '@/diagnostics';
 import { ago } from '@/domain/format';
 import { useCatalogStore } from '@/store/catalog';
 import { useDataStore } from '@/store/data';
+import { useSmsStore } from '@/store/sms';
 import { snackbar } from '@/store/snackbar';
 import type { RootScreenProps } from '@/navigation/types';
 
@@ -44,6 +45,8 @@ export function DiagnosticsScreen(_: RootScreenProps<'SettingsDiagnostics'>) {
         model: (Platform.constants as { Model?: string } | undefined)?.Model ?? null,
         state: { usageSyncedAt: usageSyncedAt ?? null, usageError: usageError ?? null, pendingOps: pending, catalogVersion: catalog?.version ?? null, catalogUpdatedAt: catalogAt ?? null },
         counts: { error: all.filter((e) => e.level === 'error').length, warn: all.filter((e) => e.level === 'warn').length, info: all.filter((e) => e.level === 'info').length },
+        // Só SMS de operadora que a app não percebeu, com o texto já limpo (sem números, códigos nem nomes). Serve para melhorar o leitor.
+        smsNotUnderstood: useSmsStore.getState().unrecognized.map((u) => ({ at: new Date(u.date).toISOString(), sender: u.sender, reason: u.reason, text: u.body })),
         events: all.map((e) => ({ at: new Date(e.at).toISOString(), level: e.level, area: e.area, message: e.message })),
       };
       await Share.share({ title: `datasense-logs-${payload.generatedAt.slice(0, 10)}.json`, message: JSON.stringify(payload, null, 2) });

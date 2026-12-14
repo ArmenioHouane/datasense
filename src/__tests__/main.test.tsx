@@ -116,7 +116,7 @@ test('Catálogo: operadoras, categorias, pesquisa e hora no futuro recusada', as
   await waitForText('MaxControle 260');
   await waitForText(/Pós-pago/);
   fireEvent.press(screen.getByTestId('cop-movitel'));
-  await waitForText('Catálogo Movitel indisponível');
+  await waitForText('Hora 5'); // Movitel: pacotes lidos do menu *155#
   fireEvent.press(screen.getByTestId('cop-vodacom'));
   fireEvent.press(screen.getByTestId('cc-Sociais'));
   await waitForText('WhatsApp & Facebook 10');

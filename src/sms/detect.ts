@@ -3,7 +3,8 @@
  * Função pura (testada à parte); o store `sms` trata da leitura, permissões e ações.
  */
 import type { OperatorId, PackageRecord } from '../api/types';
-import { analyzeSms, looksLikeOperatorSms, type CatalogLike, type SmsAnalysis } from './parse';
+import { analyzeSms, looksLikeOperatorSms, norm, type CatalogLike, type SmsAnalysis } from './parse';
+import { safeSender, sanitizeSms } from './sanitize';
 
 export type InboxMessage = { id: number; sender: string | null; body: string; date: number };
 
@@ -71,4 +72,43 @@ export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, rec
     }
   }
   return out.slice(0, 10);
+}
+
+/** SMS que parecem ser de uma operadora mas que a app não soube interpretar (já com o texto limpo de dados pessoais). */
+export type Unrecognized = {
+  key: string;
+  sender: string | null;
+  date: number;
+  /** Texto sem números, códigos nem nomes (ver sanitizeSms). */
+  body: string;
+  reason: 'sem_tipo' | 'sem_pacote' | 'sem_saldo';
+};
+
+export const MAX_UNRECOGNIZED = 30;
+
+/**
+ * Das SMS de operadora, as que trazem volumes mas o leitor não percebeu: sem tipo reconhecido, ativação sem pacote
+ * ou saldo sem valor. Publicidade e mensagens financeiras ficam de fora. É a matéria-prima para melhorar o leitor
+ * (exportação de diagnóstico) e para o pedido de ajuda à IA.
+ */
+export function findUnrecognized(inbox: InboxMessage[], catalog: CatalogLike, detections: Detection[], opts: { handled: Set<string>; operator: OperatorId | null; now: number; maxAgeDays?: number }): Unrecognized[] {
+  const since = opts.now - (opts.maxAgeDays ?? 30) * 86_400_000;
+  const seen = new Set(detections.map((d) => d.key));
+  const out: Unrecognized[] = [];
+  for (const sms of [...inbox].sort((a, b) => b.date - a.date)) {
+    if (out.length >= MAX_UNRECOGNIZED) break;
+    if (sms.date < since) continue;
+    const key = smsKey(sms);
+    if (seen.has(key) || opts.handled.has(key)) continue;
+    if (!looksLikeOperatorSms(sms, catalog.operators)) continue;
+    const a = analyzeSms({ body: sms.body, sender: sms.sender, date: sms.date }, catalog, { defaultOperator: opts.operator, now: opts.now });
+    if (a.reasons.includes('publicidade') || a.reasons.includes('mensagem financeira')) continue;
+    let reason: Unrecognized['reason'] | null = null;
+    if (a.kind === 'other' && /\d\s?(gb|mb|kb)\b/.test(norm(sms.body))) reason = 'sem_tipo';
+    else if (a.kind === 'activation' && !a.packageId && !a.candidates.length) reason = 'sem_pacote';
+    else if (a.kind === 'balance' && a.remainingMb == null) reason = 'sem_saldo';
+    if (!reason) continue;
+    out.push({ key, sender: safeSender(sms.sender), date: sms.date, body: sanitizeSms(sms.body), reason });
+  }
+  return out;
 }

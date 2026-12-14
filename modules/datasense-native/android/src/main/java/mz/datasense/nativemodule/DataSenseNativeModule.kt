@@ -53,6 +53,23 @@ class DataSenseNativeModule : Module() {
       UsageSnapshotWorker.cancel(context)
     }
 
+    /** Verificação diária (≈ 22:00) das SMS com a app fechada; no máximo uma notificação silenciosa por dia. */
+    Function("scheduleSmsNightly") { senders: List<String> ->
+      SmsNightlyWorker.schedule(context, senders)
+    }
+
+    Function("cancelSmsNightly") {
+      SmsNightlyWorker.cancel(context)
+    }
+
+    Function("markSmsScanned") { at: Double ->
+      SmsNightlyWorker.markScanned(context, at.toLong())
+    }
+
+    Function("getSmsNightlyStatus") {
+      SmsNightlyWorker.status(context)
+    }
+
     Function("getSnapshot") {
       UsageSnapshotWorker.snapshot(context)
     }

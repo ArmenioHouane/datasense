@@ -72,7 +72,7 @@ export function createKiloClient(cfg: Pick<Config, 'kiloApiKey' | 'kiloBaseUrl'>
 
       try {
         arm(req.stream ? T.streamFirstMs : T.plainFirstMs, 'timeout');
-        const body = { model: req.model, messages: req.messages, tools: req.tools, max_tokens: req.maxTokens, stream: req.stream };
+        const body = { model: req.model, messages: req.messages, ...(req.tools.length ? { tools: req.tools } : {}), max_tokens: req.maxTokens, stream: req.stream };
         let res: Response;
         try {
           res = await fetch(`${cfg.kiloBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
