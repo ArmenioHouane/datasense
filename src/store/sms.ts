@@ -11,6 +11,7 @@ import { useCatalogStore, pkgMap } from './catalog';
 import { useDataStore } from './data';
 import { useSessionStore } from './session';
 import { snackbar } from './snackbar';
+import { celebrate } from './success';
 
 /**
  * Leitura automática das SMS das operadoras (Android, com autorização READ_SMS).
@@ -175,6 +176,7 @@ export const useSmsStore = create<S>()(
               // Chave de idempotência = a própria SMS: confirmar duas vezes (ou noutro telemóvel) não duplica.
               const r = await data.register({ packageId, activatedAt: Math.min(d.activatedAt, Date.now()), mode: 'accumulate', source: 'sms' }, d.key);
               markHandled(d.key);
+              if (!r.queued) celebrate('Pacote registado', `${p?.name ?? 'Pacote'} · lido da SMS da operadora`);
               snackbar(r.queued ? 'Sem ligação: será enviado quando a rede voltar' : `${p?.name ?? 'Pacote'} registado a partir da SMS`, {
                 label: 'Desfazer',
                 onPress: () => {
@@ -186,6 +188,7 @@ export const useSmsStore = create<S>()(
               if (!d.recordId || d.remainingGb == null) return false;
               const r = await data.addReading(d.recordId, d.remainingGb, 'sms');
               markHandled(d.key);
+              if (!r.queued) celebrate('Saldo atualizado', 'Conciliação recalculada com o saldo da SMS');
               snackbar(r.queued ? 'Sem ligação: saldo será enviado quando a rede voltar' : 'Saldo atualizado a partir da SMS');
             }
             return true;

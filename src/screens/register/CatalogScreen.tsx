@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { dialUssd } from '@/native/device';
+import { dialUssd, HAS_NATIVE, openAccessibilitySettings, ussdServiceEnabled } from '@/native/device';
 import { useDataStore } from '@/store/data';
 import { View } from 'react-native';
 import { BottomActionBar, Button, ChipRow, ConnectedButtonGroup, EmptyState, ExpressiveShape, FilterChip, IconButton, ListGroup, ListItem, LoadingBlock, Scaffold, SearchBar, Steps, Tag, Text } from '@/components';
@@ -8,7 +8,9 @@ import { SORTS, bestValue, packageNotes, pkgMap, searchPackages, sellablePackage
 import { useRegisterDraft } from '@/store/register';
 import { useSessionStore } from '@/store/session';
 import { snackbar } from '@/store/snackbar';
+import { celebrate } from '@/store/success';
 import type { RootScreenProps } from '@/navigation/types';
+import { UssdAutoSheet } from '../home/UssdAutoSheet';
 import { SmsScanSheet } from './SmsScanSheet';
 
 /** Registo 1/3 — escolher o pacote no catálogo (servidor, com cache) ou ler a SMS. */
@@ -21,6 +23,7 @@ export function CatalogScreen({ navigation, route }: RootScreenProps<'Catalog'>)
   const d = useRegisterDraft();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<SortKey>('price');
+  const [auto, setAuto] = useState(false);
   const [scan, setScan] = useState(!!route.params?.sharedText || !!route.params?.scan);
 
   useEffect(() => {
@@ -45,6 +48,15 @@ export function CatalogScreen({ navigation, route }: RootScreenProps<'Catalog'>)
   const best = list.length > 1 ? bestValue(list) : null;
   const sel = d.packageId && catalog ? pkgMap(catalog).get(d.packageId) : null;
   const ok = !!sel && sel.operator === d.operator;
+
+  const activateByUssd = () => {
+    if (!ussdServiceEnabled()) {
+      snackbar('Liga o serviço «DataSense · USSD» nas definições de acessibilidade e volta aqui');
+      openAccessibilitySettings();
+      return;
+    }
+    setAuto(true);
+  };
 
   const next = () => {
     if (d.activatedAt > Date.now() || Date.now() - d.activatedAt > 9 * DAY) d.setActivatedAt(Date.now() - HOUR);
@@ -118,6 +130,7 @@ export function CatalogScreen({ navigation, route }: RootScreenProps<'Catalog'>)
             {op && opPkgs.length ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, marginTop: 4 }}>
                 <Text variant="bodySmall" color="onSurfaceVariant" style={{ flex: 1 }}>Ativar: {(sel && sel.operator === d.operator ? sel : list[0])?.activation ?? op.ussd}</Text>
+                {HAS_NATIVE && ok ? <Button testID="cat-ussd" label="Ativar aqui" icon="dialpad" size="small" variant="tonal" onPress={activateByUssd} /> : null}
                 <Button testID="cat-dial" label={`Marcar ${op.ussd}`} icon="dialpad" size="small" variant="text" onPress={() => void dialUssd(op.ussd).catch(() => snackbar('Não foi possível abrir o marcador'))} />
               </View>
             ) : null}
@@ -131,6 +144,20 @@ export function CatalogScreen({ navigation, route }: RootScreenProps<'Catalog'>)
         </View>
         <Button testID="cat-next" label="Continuar" trailingIcon="forward" disabled={!ok} onPress={next} />
       </BottomActionBar>
+      {ok ? (
+        <UssdAutoSheet
+          visible={auto}
+          operator={d.operator}
+          goal={{ kind: 'activate', pkg: { name: sel!.name, priceMzn: sel!.price, volumeMb: sel!.mb ?? Math.round(sel!.gb * 1024), category: sel!.category, validityDays: sel!.days } }}
+          onClose={() => setAuto(false)}
+          onActivated={() => {
+            setAuto(false);
+            celebrate('Pacote ativado', `${sel!.name} · confirmado pela operadora`);
+            d.setActivatedAt(Date.now());
+            navigation.navigate('ActivationTime');
+          }}
+        />
+      ) : null}
       <SmsScanSheet
         visible={scan}
         initialText={route.params?.sharedText}

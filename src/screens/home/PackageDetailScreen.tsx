@@ -7,16 +7,18 @@ import type { Reconciliation } from '@/api/types';
 import { ago, dateTime, fmt, parseVolumeInput, relativeDay, volumeLabel } from '@/domain/format';
 import { useGb } from '@/hooks';
 import { dialUssd, checkBalanceByUssd, HAS_NATIVE, openAccessibilitySettings, ussdServiceEnabled } from '@/native/device';
-import { UssdSessionSheet } from './UssdSessionSheet';
-import { parseUssdBalance, USSD } from '@/native/ussd';
+import { UssdAutoSheet } from './UssdAutoSheet';
+import { parseUssdBalance } from '@/native/ussd';
 import { api } from '@/rn/api';
 import { useAction, useResource } from '@/rn/resource';
 import { operatorOf, packageNotes, usePackage, useCatalogStore } from '@/store/catalog';
 import { useDataStore, useVisibleRecords } from '@/store/data';
 import { useRegisterDraft } from '@/store/register';
 import { snackbar } from '@/store/snackbar';
+import { celebrate } from '@/store/success';
 import type { RootScreenProps } from '@/navigation/types';
 
+const BALANCE_GOAL = { kind: 'balance' } as const;
 const SOURCE_LABEL = { ussd: 'USSD', sms: 'SMS da operadora', manual: 'introduzido por ti' } as const;
 
 export function PackageDetailScreen({ route, navigation }: RootScreenProps<'PackageDetail'>) {
@@ -41,7 +43,7 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
   const save = useAction(
     async (remainingGb: number, source: 'ussd' | 'sms' | 'manual') => addReading(id, remainingGb, source),
     snackbar,
-    { success: (r) => (r.queued ? 'Sem ligação: saldo guardado para enviar' : 'Saldo atualizado · conciliação recalculada') },
+    { success: (r) => { if (!r.queued) celebrate('Saldo atualizado', 'Conciliação recalculada'); return r.queued ? 'Sem ligação: saldo guardado para enviar' : 'Saldo atualizado · conciliação recalculada'; } },
   );
   const del = useAction(async () => remove(id), snackbar);
 
@@ -179,7 +181,7 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
       </BottomSheet>
 
       <Dialog visible={ussd} onClose={() => setUssd(false)} icon="dialpad" title={`Consultar saldo ${op?.ussd ?? ''}?`} body="O telemóvel marca o código da operadora. A resposta atualiza a conciliação." actions={[{ label: 'Cancelar', onPress: () => setUssd(false) }, ...(HAS_NATIVE && !ussdServiceEnabled() ? [{ label: 'Ativar na app', testID: 'ussd-enable', onPress: () => { setUssd(false); openAccessibilitySettings(); } }] : []), { label: 'Marcar', testID: 'ussd-ok', onPress: () => void runUssd() }]} />
-      <UssdSessionSheet visible={session} code={op?.ussd ?? USSD[p.operator].menu} onClose={() => setSession(false)} onBalance={(b) => { setSession(false); void save.run(b.gb, 'ussd'); }} />
+      <UssdAutoSheet visible={session} operator={p.operator} goal={BALANCE_GOAL} onClose={() => setSession(false)} onBalance={(b) => { setSession(false); void save.run(b.gb, 'ussd'); }} />
 
       <Dialog
         visible={manual.open}
