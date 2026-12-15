@@ -14,7 +14,6 @@ import { parseSmsAssist } from '../src/routes/assistant.ts';
 
 const M1 = 'deepseek-v4.1-flash:free';
 const M2 = 'muse-ember-1.1:free';
-const M3 = 'mimo-v2.6-flash:free';
 
 type Step = LlmEvent[] | Error | ((req: LlmRequest, signal: AbortSignal) => AsyncIterable<LlmEvent>);
 const httpErr = (status: number) => new LlmError('http', status);
