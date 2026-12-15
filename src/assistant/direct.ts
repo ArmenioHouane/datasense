@@ -20,7 +20,7 @@ const REFUSAL_TEXT = 'Desculpa, não posso ajudar com esse pedido. Posso ajudar 
 export const directKey = () => (process.env.EXPO_PUBLIC_LLM_API_KEY ?? '').trim();
 const baseUrl = () => (process.env.EXPO_PUBLIC_LLM_BASE_URL ?? '').trim() || DEFAULT_LLM_BASE_URL;
 const models = () => {
-  const m = (process.env.EXPO_PUBLIC_LLM_MODELS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const m = (process.env.EXPO_PUBLIC_LLM_MODELS ?? '').split(',').map((x: string) => x.trim()).filter(Boolean);
   return m.length ? m : DEFAULT_ASSISTANT_MODELS;
 };
 
