@@ -69,6 +69,7 @@ export async function directAssistantCall(req: AssistantRequest, signal: AbortSi
       if (signal.aborted) throw apiError('ABORTED', 0, 'Cancelado.');
       const status = (e as { status?: unknown })?.status;
       failure = { status: typeof status === 'number' ? status : undefined, kind: e instanceof LlmError ? e.kind : 'error' };
+      console.warn('[ia] falhou', model, failure.kind, failure.status ?? '', String((e as { message?: unknown })?.message ?? '').slice(0, 160));
     }
     if (signal.aborted) throw apiError('ABORTED', 0, 'Cancelado.');
 
@@ -92,6 +93,7 @@ export async function directAssistantCall(req: AssistantRequest, signal: AbortSi
     if (!failure && !refused && !text.trim() && !parsed.length && !isLast) failure = { kind: 'empty' };
     if (failure) {
       if (failure.status === 401) saw401 = true;
+      if (failure.kind === 'empty' || failure.kind === 'bad_tool') console.warn('[ia] resposta inválida', model, failure.kind);
       if (delivered) throw apiError('ASSISTANT_UNAVAILABLE', 502, UNAVAILABLE);
       continue;
     }
