@@ -10,6 +10,7 @@ import { useResource } from '@/rn/resource';
 import { useDataStore } from '@/store/data';
 import type { TabScreenProps } from '@/navigation/types';
 import { IdealPackageSheet } from './IdealPackageSheet';
+import { HabitsCard } from './HabitsCard';
 
 const FILTERS: { key: 'all' | Insight['kind']; label: string }[] = [
   { key: 'all', label: 'Todos' },
@@ -55,6 +56,7 @@ export function InsightsScreen({ navigation, route }: TabScreenProps<'Insights'>
         <ErrorState message={res.error.message} offline={res.error.kind === 'network'} onRetry={() => void res.reload()} />
       ) : (
         <>
+          {filter === 'all' || filter === 'usage' ? <HabitsCard version={version} /> : null}
           {filter === 'all' || filter === 'saving' ? (
             <Card color="tertiary">
               <Tag label="Poupança" icon="savings" style={{ backgroundColor: 'rgba(255,255,255,0.2)' }} color={colors.onTertiary} />
