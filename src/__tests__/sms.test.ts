@@ -268,3 +268,13 @@ test('safeSender: remetentes de pessoas não se partilham, os das operadoras sim
   assert.equal(safeSender('Movitel'), 'Movitel');
   assert.equal(safeSender('155'), '155');
 });
+
+test('caixa de entrada: ativações de pacotes que já expiraram são descartadas', () => {
+  const inbox = [
+    { id: 1, sender: 'Vodacom', body: 'Pacote Diário 20 activado com sucesso. 680MB válidos 1 dia.', date: T(2026, 12, 8, 9, 0) }, // expirou a 9/12
+    { id: 2, sender: 'Vodacom', body: 'Pacote Semanal 200 activado com sucesso. 6.5GB', date: T(2026, 12, 2, 10, 0) }, // expirou a 9/12
+    { id: 3, sender: 'Vodacom', body: 'Pacote Diário 20 activado com sucesso. 680MB válidos 1 dia.', date: T(2026, 12, 10, 18, 0) }, // ainda vale
+  ];
+  const d = buildDetections(inbox, cat, [], { handled: new Set(), operator: 'vodacom', now: NOW });
+  assert.deepEqual(d.map((x) => x.sms.id), [3]);
+});

@@ -9,6 +9,7 @@ Responde APENAS com um objeto JSON, sem texto antes nem depois, com exatamente e
 {"kind":"activation"|"balance"|"other","packageName":string|null,"volumeMb":number|null,"bonusMb":number|null,"priceMt":number|null,"validityDays":number|null,"validityHours":number|null,"remainingMb":number|null}
 Regras:
 - kind "activation": a SMS confirma que um pacote foi ativado/comprado/renovado. "balance": informa o saldo de dados que resta. "other": qualquer outra coisa (publicidade, voz, dinheiro, erro).
+- Avisos de que um pacote EXPIROU, acabou, vai expirar ou esgotou NÃO são ativação nem saldo: kind "other". Só é "activation" se a SMS confirmar uma compra/ativação nova.
 - Volumes em MB (1 GB = 1024 MB). priceMt em meticais. Validade em dias OU em horas (a outra a null).
 - Se um dado não estiver no texto, usa null. Nunca inventes valores nem adivinhes.`;
 

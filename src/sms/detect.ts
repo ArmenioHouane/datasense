@@ -5,6 +5,7 @@
 import type { OperatorId, PackageRecord } from '../api/types';
 import { analyzeSms, looksLikeOperatorSms, norm, type CatalogLike, type SmsAnalysis } from './parse';
 import { safeSender, sanitizeSms } from './sanitize';
+import { expiresAt } from '../domain/format';
 
 export type InboxMessage = { id: number; sender: string | null; body: string; date: number };
 
@@ -45,6 +46,15 @@ export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, rec
       if (handled) continue;
       const at = a.activatedAt ?? sms.date;
       const ids = a.packageId ? [a.packageId] : a.candidates;
+      // Pacote antigo: se já passou a validade (a da SMS ou a do catálogo), não há nada para registar.
+      const byId = new Map(catalog.packages.map((p) => [p.id, p]));
+      const end = a.validUntil;
+      const lapsed = (id: string) => {
+        const p = byId.get(id);
+        const e = end ?? (p ? expiresAt(p, at) : null);
+        return e != null && e <= opts.now;
+      };
+      if (ids.every(lapsed)) continue;
       // Já registado (pela app, à mão ou por outra SMS): mesmo pacote e hora próxima.
       const registered = live.some((r) => ids.includes(r.packageId) && Math.abs(r.activatedAt - at) <= MATCH_WINDOW);
       if (registered) continue;
