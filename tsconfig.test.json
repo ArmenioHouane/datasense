@@ -1,4 +1,4 @@
 {
   "compilerOptions": { "target": "ES2022", "module": "commonjs", "moduleResolution": "node", "strict": true, "esModuleInterop": true, "skipLibCheck": true, "outDir": ".test-build", "rootDir": ".", "baseUrl": ".", "paths": { "@/*": ["src/*"] }, "types": ["node"], "resolveJsonModule": true, "rewriteRelativeImportExtensions": true },
-  "include": ["src/__tests__/logic.test.ts", "src/__tests__/sms.test.ts", "src/__tests__/export.test.ts", "src/__tests__/assistant.test.ts"]
+  "include": ["src/__tests__/logic.test.ts", "src/__tests__/sms.test.ts", "src/__tests__/export.test.ts", "src/__tests__/assistant.test.ts", "src/__tests__/ussdflow.test.ts", "src/__tests__/tone.test.ts"]
 }

@@ -83,7 +83,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8080/health
           echo
-          # Sem KILO_API_KEY o assistente tem de estar desativado (503), não rebentar.
+          # Sem LLM_API_KEY o assistente tem de estar desativado (503), não rebentar.
           code="$(curl -s -o /tmp/out.json -w '%{http_code}' -X POST http://127.0.0.1:8080/v1/assistant \
             -H 'content-type: application/json' -H 'x-install-id: ci-smoke-0001' \
             -d '{"messages":[{"role":"user","content":"ola"}],"context":{"now":1,"timeZone":"Africa/Maputo","operator":"vodacom"}}')"

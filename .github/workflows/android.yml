@@ -33,7 +33,10 @@ jobs:
       EXPO_PUBLIC_LOCAL_MODE: ${{ (inputs.api_url != '' || vars.EXPO_PUBLIC_API_URL != '') && '0' || '1' }}
       # Seletor de servidor só para builds de desenvolvimento ('1'); os APKs para testadores não o mostram.
       EXPO_PUBLIC_SERVER_SWITCH: ''
-      # Relay do assistente de IA (HTTPS). Sem ele, a app em modo local usa só o "Perguntar" clássico.
+      # IA embutida na app (fala directo com a TokenHarbor, sem servidor). Secret do repositório: LLM_API_KEY.
+      # AVISO: o valor fica dentro do APK; define um limite de gastos na conta do fornecedor.
+      EXPO_PUBLIC_LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      # Relay do assistente de IA (opcional; só se não houver chave embutida).
       EXPO_PUBLIC_ASSISTANT_URL: ${{ vars.ASSISTANT_URL || '' }}
       # HTTP em claro só em builds manuais de teste; nas tags (release) fica desligado.
       DS_ALLOW_HTTP: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
@@ -64,6 +67,17 @@ jobs:
 
       - name: Instalar dependências
         run: npm ci
+
+      - name: Confirmar a chave da IA
+        run: |
+          if [ -n "$EXPO_PUBLIC_LLM_API_KEY" ]; then
+            echo "IA embutida: chave presente."
+          else
+            case "$GITHUB_REF" in
+              refs/tags/v*) echo "::error::Tag de release sem o secret LLM_API_KEY: o assistente de IA ficaria sem funcionar."; exit 1 ;;
+              *) echo "::warning::Sem o secret LLM_API_KEY: o APK sai sem IA (o Perguntar usa só o leitor local)." ;;
+            esac
+          fi
 
       - name: Preparar keystore de assinatura
         env:
@@ -112,6 +126,8 @@ jobs:
           fi
           check "partilha de texto (SEND)" "$MAN" 'android.intent.action.SEND'
           check "permissão READ_SMS" "$MAN" 'android.permission.READ_SMS'
+          check "serviço da velocidade da rede" "$MAN" 'NetSpeedService'
+          check "serviço de acessibilidade USSD" "$MAN" 'UssdAccessibilityService'
           if [ "$fail" = 1 ]; then
             echo "--- autolinking (resumo) ---"; head -c 1500 autolinking.json
             echo; echo "--- manifesto ---"; cat "$MAN"
@@ -147,6 +163,7 @@ jobs:
           echo "file=datasense-${SHA}.apk" >> "$GITHUB_OUTPUT"
           echo "- Ficheiro: \`datasense-${SHA}.apk\` (Artifacts, em baixo)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$EXPO_PUBLIC_LOCAL_MODE" = "1" ]; then echo "- Modo: **local** (sem servidor; os dados ficam no telemóvel)" >> "$GITHUB_STEP_SUMMARY"; else echo "- API embutida: \`${EXPO_PUBLIC_API_URL}\` (alterável na app)" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -n "$EXPO_PUBLIC_LLM_API_KEY" ]; then echo "- IA: **embutida** (directa ao fornecedor)" >> "$GITHUB_STEP_SUMMARY"; else echo "- IA: **sem chave** (só o leitor local)" >> "$GITHUB_STEP_SUMMARY"; fi
           echo "- Instalar: arrastar o APK para o Expo Orbit, ou \`adb install\`" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
