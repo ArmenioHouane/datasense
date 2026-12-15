@@ -10,6 +10,9 @@
   <uses-permission android:name="android.permission.READ_SMS" />
   <!-- Aviso diário (silencioso) de SMS de pacotes por confirmar. -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Notificação permanente com a velocidade da rede (serviço em primeiro plano). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <!-- Consulta de saldo por USSD. -->
   <uses-permission android:name="android.permission.CALL_PHONE" />
   <!-- Android 11+: nomes das apps com ícone no lançador. -->
@@ -30,6 +33,12 @@
         <action android:name="android.accessibilityservice.AccessibilityService" />
       </intent-filter>
       <meta-data android:name="android.accessibilityservice" android:resource="@xml/datasense_ussd_service" />
+    </service>
+    <service
+      android:name="mz.datasense.nativemodule.NetSpeedService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Mostrar a velocidade da rede numa notificação permanente, ativada pelo utilizador" />
     </service>
     <!-- Widget 2x1 do ecrã inicial: lê o resumo gravado pelo UsageSnapshotWorker. -->
     <receiver

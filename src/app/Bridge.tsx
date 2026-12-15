@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { NavigationContainerRef } from '@react-navigation/native';
 import { useActiveRecord } from '@/hooks';
+import { useNetSpeedStore } from '@/store/netspeed';
 import { addSharedTextListener, cancelBackgroundSync, cancelSmsNightly, getInitialSharedText, HAS_NATIVE, hasUsageAccess, notificationsGranted, scheduleBackgroundSync } from '@/native/device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { inQuietHours, planAlerts, shouldWarnLowBalance } from '@/native/alerts';
@@ -89,6 +90,11 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
       shared.current = null;
     }
   }, [status, onboarded, nav]);
+
+  // Notificação de velocidade: volta a ligar o serviço se o utilizador a tinha ativa (o Android pára-o ao reiniciar).
+  useEffect(() => {
+    useNetSpeedStore.getState().sync();
+  }, []);
 
   useEffect(() => {
     void setupNotifications();

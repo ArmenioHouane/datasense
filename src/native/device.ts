@@ -137,6 +137,31 @@ export async function getDeviceTotals(from: number, to: number): Promise<{ mobil
   }
 }
 
+/* ---------------- Notificação com a velocidade da rede (serviço em primeiro plano) ---------------- */
+
+/** Liga a notificação de velocidade; false se o Android não deixar ou sem módulo nativo. */
+export function startNetSpeed(): boolean {
+  try {
+    return !!DataSenseNative?.startNetSpeed();
+  } catch {
+    return false;
+  }
+}
+export function stopNetSpeed(): void {
+  try {
+    DataSenseNative?.stopNetSpeed();
+  } catch {
+    /* já parada */
+  }
+}
+export function netSpeedRunning(): boolean {
+  try {
+    return !!DataSenseNative?.isNetSpeedRunning();
+  } catch {
+    return false;
+  }
+}
+
 /* ---------------- Medição em segundo plano (WorkManager) ---------------- */
 
 /** Agenda a medição periódica (idempotente). Não faz nada sem módulo. */

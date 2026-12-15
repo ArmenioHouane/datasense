@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, LeadingIcon, ListGroup, ListItem, Scaffold, SectionHeader, Text } from '@/components';
+import { Button, LeadingIcon, ListGroup, ListItem, Scaffold, SectionHeader, Switch, Text } from '@/components';
 import { ago } from '@/domain/format';
 import { HAS_NATIVE, openBatterySettings, readSmsNightlyStatus, readSnapshot } from '@/native/device';
+import { useNetSpeedStore } from '@/store/netspeed';
 import { useSmsStore } from '@/store/sms';
 import { useDeviceStore } from '@/store/device';
 import { snackbar } from '@/store/snackbar';
@@ -14,6 +15,8 @@ export function BackgroundScreen(_: RootScreenProps<'SettingsBackground'>) {
   const installedAt = useDeviceStore((s) => s.installedAt);
   const [snap, setSnap] = useState(() => readSnapshot());
   const smsOn = useSmsStore((s) => s.enabled);
+  const speedOn = useNetSpeedStore((s) => s.enabled);
+  const setSpeed = useNetSpeedStore((s) => s.setEnabled);
   const [nightly, setNightly] = useState(() => readSmsNightlyStatus());
   const [now, setNow] = useState(() => Date.now());
   const refresh = useCallback(() => {
@@ -52,6 +55,21 @@ export function BackgroundScreen(_: RootScreenProps<'SettingsBackground'>) {
           />
         ) : null}
       </ListGroup>
+      {HAS_NATIVE ? (
+        <>
+          <SectionHeader title="Velocidade da rede" />
+          <ListGroup>
+            <ListItem
+              testID="bg-speed"
+              leading={<LeadingIcon name="signal" />}
+              title="Mostrar a velocidade na notificação"
+              subtitle="Descarga e envio em tempo real, também no ícone da barra de estado. Pára com o ecrã desligado para poupar bateria."
+              chevron={false}
+              trailing={<Switch testID="bg-speed-switch" value={speedOn} onValueChange={(on) => void setSpeed(on).then((ok) => { if (!ok) snackbar('Não foi possível ligar a notificação de velocidade'); })} accessibilityLabel="Mostrar a velocidade na notificação" />}
+            />
+          </ListGroup>
+        </>
+      ) : null}
       <Text variant="bodyMedium" color="onSurfaceVariant" style={{ marginTop: 16 }}>
         O DataSense mede o teu consumo de vez em quando, mesmo com a app fechada. Em alguns telemóveis (Tecno, Infinix, itel, Xiaomi e outros) o sistema pára as apps para poupar bateria e a medição falha. Para evitar isso, permite que o DataSense funcione sem restrições de bateria e em arranque automático.
       </Text>

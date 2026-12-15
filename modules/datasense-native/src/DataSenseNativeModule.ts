@@ -25,6 +25,9 @@ declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> 
   cancelSmsNightly(): void;
   markSmsScanned(at: number): void;
   getSmsNightlyStatus(): NativeSmsNightlyStatus | null;
+  startNetSpeed(): boolean;
+  stopNetSpeed(): void;
+  isNetSpeedRunning(): boolean;
   getSnapshot(): NativeSnapshot | null;
   openBatterySettings(): boolean;
   getInitialSharedText(): string | null;

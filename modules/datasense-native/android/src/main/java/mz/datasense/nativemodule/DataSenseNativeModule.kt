@@ -70,6 +70,19 @@ class DataSenseNativeModule : Module() {
       SmsNightlyWorker.status(context)
     }
 
+    /** Notificação permanente com a velocidade da rede (serviço em primeiro plano; a app tem de estar à frente). */
+    Function("startNetSpeed") {
+      NetSpeedService.start(context)
+    }
+
+    Function("stopNetSpeed") {
+      NetSpeedService.stop(context)
+    }
+
+    Function("isNetSpeedRunning") {
+      NetSpeedService.running
+    }
+
     Function("getSnapshot") {
       UsageSnapshotWorker.snapshot(context)
     }
