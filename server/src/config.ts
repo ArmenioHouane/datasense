@@ -7,9 +7,9 @@ export type Config = {
   accessTtl: number;
   refreshTtl: number;
   corsOrigins: string[];
-  /** Chave do Kilo Gateway (só no servidor; JWT que expira em ~30 dias). Vazia = assistente desativado. */
-  kiloApiKey: string;
-  kiloBaseUrl: string;
+  /** Chave do fornecedor de IA (só no servidor, nunca vai para a app). Vazia = assistente desativado. */
+  llmApiKey: string;
+  llmBaseUrl: string;
   /** Cadeia de modelos, por ordem de preferência (fallback para o seguinte). */
   assistantModels: string[];
   assistantDailyLimit: number;
@@ -22,8 +22,9 @@ export type Config = {
   now: () => number;
 };
 
-export const DEFAULT_KILO_BASE_URL = 'https://ai-gateway.kilo.ai/api/v1';
-export const DEFAULT_ASSISTANT_MODELS = ['meta/muse-ember-1.1:free', 'nvidia/nemotron-3.5-super-vl:free', 'kilo-auto/free'];
+export const DEFAULT_LLM_BASE_URL = 'https://tokenharbor.ai/v1';
+/** Por ordem: o primeiro é o mais rápido a chamar tools; os seguintes só entram se o anterior falhar. */
+export const DEFAULT_ASSISTANT_MODELS = ['deepseek-v4.1-flash:free', 'muse-ember-1.1:free', 'mimo-v2.6-flash:free'];
 
 function int(v: string | undefined, d: number): number {
   const n = Number(v);
@@ -46,8 +47,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     accessTtl: int(env.ACCESS_TOKEN_TTL, 900),
     refreshTtl: int(env.REFRESH_TOKEN_TTL, 30 * 24 * 3600),
     corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s: string) => s.trim()).filter(Boolean),
-    kiloApiKey: (env.KILO_API_KEY ?? '').trim(),
-    kiloBaseUrl: (env.KILO_BASE_URL ?? '').trim() || DEFAULT_KILO_BASE_URL,
+    llmApiKey: (env.LLM_API_KEY ?? '').trim(),
+    llmBaseUrl: (env.LLM_BASE_URL ?? '').trim() || DEFAULT_LLM_BASE_URL,
     assistantModels: models.length ? models : DEFAULT_ASSISTANT_MODELS,
     assistantDailyLimit: int(env.ASSISTANT_DAILY_LIMIT, 30),
     assistantAnon: env.ASSISTANT_ANON === '1' || env.ASSISTANT_ANON === 'true',

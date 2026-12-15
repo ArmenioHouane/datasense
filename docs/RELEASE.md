@@ -36,6 +36,10 @@ keytool -list -v -keystore datasense-release.jks -alias datasense | grep SHA256
 | `DS_KEY_ALIAS` | alias da chave (ex.: `datasense`) |
 | `DS_KEY_PASSWORD` | palavra-passe da chave |
 
+Para a IA, junta o secret `LLM_API_KEY` (chave da TokenHarbor). É embutida no APK como `EXPO_PUBLIC_LLM_API_KEY`
+e fica visível a quem descompilar o APK: define um limite de gastos na conta do fornecedor. Numa tag `v*` sem este
+secret o workflow falha; em execuções manuais só avisa e o APK sai sem IA.
+
 O workflow descodifica o keystore para um ficheiro temporário do runner, passa as variáveis ao
 `expo prebuild` e ao Gradle (o plugin `plugins/withReleaseSigning.js` configura `signingConfigs.release`)
 e nunca imprime os valores.

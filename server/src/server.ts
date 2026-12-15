@@ -12,7 +12,7 @@ import { dataRoutes } from './routes/data.ts';
 import { diagnosticsRoutes } from './routes/diagnostics.ts';
 import { backupRoutes } from './routes/backup.ts';
 import { assistantRoutes } from './routes/assistant.ts';
-import type { LlmClient } from './assistant/kilo.ts';
+import type { LlmClient } from './assistant/llm.ts';
 
 export type Logger = (line: Record<string, unknown>) => void;
 

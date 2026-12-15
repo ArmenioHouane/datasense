@@ -197,7 +197,62 @@ export function insights(views: RecordView[], usage: UsageRow[], now: number, tz
     const top = [...nightApps.entries()].sort((a, b) => b[1] - a[1])[0]![0];
     out.push({ id: 'night', kind: 'usage', tone: 'tertiary', icon: 'moon', title: `${fmt(night / 1024 / 1024)} MB de madrugada`, body: `Sobretudo ${top}, entre as 0h e as 6h`, at: now, target: 'Behavior' });
   }
+
+  habitInsights(out, active, usage, hourly, now, tz);
   return out;
+}
+
+const WEEKDAYS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
+const HOUR_MS = 3_600_000;
+const span = (h: number) => (h < 48 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(h / 24)} dias`);
+
+/** Esgotado, intacto, projeção do ritmo e hábitos (hora de pico, dia mais pesado, app dominante, 2.º plano). */
+function habitInsights(out: Insight[], active: RecordView[], usage: UsageRow[], hourly: UsageRow[], now: number, tz: string): void {
+  for (const v of active) {
+    const name = PACKAGES.get(v.packageId)!.name;
+    const elapsedH = Math.max(0, (now - v.activatedAt) / HOUR_MS);
+    const remainingH = v.expiresAt ? (v.expiresAt - now) / HOUR_MS : null;
+    if (v.boughtGb > 0 && v.freeGb <= 0.005 && v.usedGb >= v.boughtGb - 0.005) {
+      out.push({ id: `depleted-${v.id}`, kind: 'alert', tone: 'error', icon: 'error', title: `${name} esgotado`, body: remainingH != null && remainingH > 0 ? `Os ${gbText(v.boughtGb)} acabaram ${span(remainingH)} antes de expirar. Renova para não ficares sem internet.` : `Os ${gbText(v.boughtGb)} acabaram. Renova para continuares ligado.`, at: now, target: 'Home' });
+      continue;
+    }
+    if (v.usedGb <= Math.max(0.005, v.boughtGb * 0.01)) {
+      out.push(elapsedH < 12
+        ? { id: `fresh-${v.id}`, kind: 'usage', tone: 'success', icon: 'bulb', title: `${name} intacto`, body: `${gbText(v.boughtGb)} prontos a usar, ainda sem consumo.`, at: now, target: 'Home' }
+        : { id: `idle-${v.id}`, kind: 'usage', tone: 'tertiary', icon: 'info', title: `Sem consumo há ${span(elapsedH)}`, body: 'Se já usaste dados, atualiza o saldo por SMS ou USSD para a app acompanhar o pacote.', at: now, target: 'Home' });
+      continue;
+    }
+    if (elapsedH >= 6 && remainingH != null && remainingH > 0 && v.freeGb > 0.05) {
+      const rate = v.usedGb / elapsedH;
+      const hoursToEmpty = rate > 0 ? v.freeGb / rate : Infinity;
+      if (hoursToEmpty < remainingH * 0.9) {
+        out.push({ id: `pace-${v.id}`, kind: 'alert', tone: 'warning', icon: 'trendUp', title: `Ao teu ritmo, os dados acabam em ${span(hoursToEmpty)}`, body: `Faltam ${span(remainingH)} para expirar. Gastas ≈ ${gbText(rate * 24)} por dia.`, at: now, target: 'Home' });
+      } else {
+        const leftover = v.freeGb - rate * remainingH;
+        const total = remainingH + elapsedH;
+        if (leftover > v.boughtGb * 0.3 && elapsedH / total >= 0.25) {
+          out.push({ id: `leftover-${v.id}`, kind: 'saving', tone: 'teal', icon: 'savings', title: `Vais deixar ≈ ${gbText(leftover)} por usar`, body: `Ao ritmo atual, o ${name} chega com folga. Aproveita antes de expirar.`, at: now, target: 'Home' });
+        }
+      }
+    }
+  }
+
+  const week = appTotals(hourly, now - 7 * DAY, now);
+  const total = week.reduce((s, a) => s + a.gb, 0);
+  if (total > 0.2) {
+    const top = week[0]!;
+    if (top.gb / total >= 0.3) out.push({ id: `top-${top.packageName}`, kind: 'usage', tone: 'tertiary', icon: 'stats', title: `${top.label} é ${Math.round((top.gb / total) * 100)}% do teu consumo`, body: `${gbText(top.gb)} nos últimos 7 dias, de ${gbText(total)} no total.`, at: now, target: `App:${top.packageName}` });
+    const bg = week.reduce((s, a) => s + a.bgGb, 0);
+    if (bg > 0.1 && bg / total >= 0.3) out.push({ id: 'background', kind: 'usage', tone: 'warning', icon: 'sync', title: `${Math.round((bg / total) * 100)}% do consumo é em segundo plano`, body: `${gbText(bg)} gastos por apps que não estavas a usar. Limita-as nas definições do Android.`, at: now, target: 'Behavior' });
+  }
+
+  const h = heatmap(usage, now - 14 * DAY, now, tz);
+  const peakHour = h.hourTotals.indexOf(Math.max(...h.hourTotals));
+  const dayTotals = h.mb.map((row) => row.reduce((a, b) => a + b, 0));
+  const peakDay = dayTotals.indexOf(Math.max(...dayTotals));
+  if (h.hourTotals[peakHour]! > 100) {
+    out.push({ id: 'habit-peak', kind: 'usage', tone: 'tertiary', icon: 'schedule', title: `Consomes mais por volta das ${peakHour}h`, body: `E o dia mais pesado é ${WEEKDAYS[peakDay]} (≈ ${gbText(dayTotals[peakDay]! / 1024)} nas últimas 2 semanas).`, at: now, target: 'Behavior' });
+  }
 }
 
 /* ---------------- Gasto por mês ---------------- */

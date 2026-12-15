@@ -2,7 +2,7 @@ import type { Config } from '../config.ts';
 import type { OpenAIMessage } from './prompt.ts';
 
 /**
- * Cliente do Kilo Gateway (API compatível com OpenAI, `POST /chat/completions`).
+ * Cliente do fornecedor de IA (API compatível com OpenAI, `POST /chat/completions`).
  * Traduz o SSE (ou a resposta JSON, nos modelos sem streaming) para `LlmEvent`.
  * Nunca regista conteúdo, corpos de erro nem a chave.
  */
@@ -34,19 +34,19 @@ export class LlmError extends Error {
 
 /** Capacidades por modelo. Ids desconhecidos assumem streaming. */
 export const MODEL_CAPS: Record<string, { stream: boolean }> = {
-  'meta/muse-ember-1.1:free': { stream: true },
-  // Corta o streaming aos ~30 s: pede-se sem stream.
-  'nvidia/nemotron-3.5-super-vl:free': { stream: false },
-  'kilo-auto/free': { stream: true },
+  'deepseek-v4.1-flash:free': { stream: true },
+  'muse-ember-1.1:free': { stream: true },
+  'mimo-v2.6-flash:free': { stream: true },
 };
 export const modelStreams = (model: string): boolean => MODEL_CAPS[model]?.stream ?? true;
 
-export type KiloTimeouts = { streamFirstMs: number; plainFirstMs: number; idleMs: number };
-const DEFAULT_TIMEOUTS: KiloTimeouts = { streamFirstMs: 25_000, plainFirstMs: 70_000, idleMs: 20_000 };
+export type LlmTimeouts = { streamFirstMs: number; plainFirstMs: number; idleMs: number };
+const DEFAULT_TIMEOUTS: LlmTimeouts = { streamFirstMs: 25_000, plainFirstMs: 70_000, idleMs: 20_000 };
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
 
-export function createKiloClient(cfg: Pick<Config, 'kiloApiKey' | 'kiloBaseUrl'>, timeouts: Partial<KiloTimeouts> = {}): LlmClient {
+/** `fetchImpl`: na app tem de ser o `expo/fetch` (o global do React Native não dá o corpo em stream). */
+export function createLlmClient(cfg: Pick<Config, 'llmApiKey' | 'llmBaseUrl'>, timeouts: Partial<LlmTimeouts> = {}, fetchImpl?: typeof fetch): LlmClient {
   const T = { ...DEFAULT_TIMEOUTS, ...timeouts };
   return {
     async *chat(req, signal) {
@@ -75,9 +75,9 @@ export function createKiloClient(cfg: Pick<Config, 'kiloApiKey' | 'kiloBaseUrl'>
         const body = { model: req.model, messages: req.messages, ...(req.tools.length ? { tools: req.tools } : {}), max_tokens: req.maxTokens, stream: req.stream };
         let res: Response;
         try {
-          res = await fetch(`${cfg.kiloBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
+          res = await (fetchImpl ?? fetch)(`${cfg.llmBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json', accept: req.stream ? 'text/event-stream' : 'application/json', authorization: `Bearer ${cfg.kiloApiKey}` },
+            headers: { 'content-type': 'application/json', accept: req.stream ? 'text/event-stream' : 'application/json', authorization: `Bearer ${cfg.llmApiKey}` },
             body: JSON.stringify(body),
             signal: ac.signal,
           });

@@ -5,10 +5,11 @@ import { ApiError, badRequest } from '../http/errors.ts';
 import { V } from '../http/validate.ts';
 import { assertSessionActive, verifyAccess } from '../auth.ts';
 import { contextText, OPENAI_TOOLS, TOOL_NAMES, toOpenAIMessages, type AssistantMessage, type OpenAIMessage } from '../assistant/prompt.ts';
-import { createKiloClient, modelStreams, type LlmClient, type LlmUsage } from '../assistant/kilo.ts';
+import { parseSmsAssist, SMS_ASSIST_DAILY, SMS_ASSIST_MAX_CHARS, SMS_ASSIST_PROMPT } from '../assistant/sms.ts';
+import { createLlmClient, modelStreams, type LlmClient, type LlmUsage } from '../assistant/llm.ts';
 
 /**
- * Relay stateless para o Kilo Gateway (OpenAI-compatível), com streaming SSE e cadeia de modelos
+ * Relay stateless para o fornecedor de IA (OpenAI-compatível), com streaming SSE e cadeia de modelos
  * com fallback. As tools correm no telemóvel: o servidor junta system prompt + definições, chama
  * o modelo e devolve ou a resposta final ou os pedidos de tool. A chave nunca sai daqui.
  * Privacidade: nunca se registam mensagens, respostas nem chaves; só modelo, tokens, ms e estados.
@@ -21,7 +22,8 @@ const MAX_MESSAGES = 40;
 const MAX_TOTAL_BYTES = 60 * 1024;
 const MAX_TOOL_RESULT_BYTES = 8 * 1024;
 const MAX_BLOCKS_PER_MESSAGE = 50;
-const MAX_TOKENS = 2048;
+// Os modelos com raciocínio gastam parte do limite a pensar: folga para o texto e as tools.
+const MAX_TOKENS = 3072;
 const INSTALL_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 const UNAVAILABLE_MSG = 'O assistente não conseguiu responder agora. Tenta novamente daqui a pouco.';
@@ -124,7 +126,7 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
 
   router.add('POST', '/v1/assistant', async (c) => {
     const who = identify(c);
-    if (!cfg.kiloApiKey && !injected) throw new ApiError(503, 'ASSISTANT_DISABLED', DISABLED_MSG);
+    if (!cfg.llmApiKey && !injected) throw new ApiError(503, 'ASSISTANT_DISABLED', DISABLED_MSG);
     const v = new V(c.body);
     const rawMessages = v.arr('messages', MAX_MESSAGES);
     const ctxObj = v.obj('context', false);
@@ -149,7 +151,7 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
     const refundAll = () => taken.forEach(refund);
 
     const openai = toOpenAIMessages(messages, contextText({ now: now!, timeZone: timeZone!, operator: operator! }));
-    const client = injected ?? (real ??= createKiloClient(cfg));
+    const client = injected ?? (real ??= createLlmClient(cfg));
     const models = cfg.assistantModels;
     const requestId = c.requestId;
 
@@ -161,7 +163,6 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
         const model = models[mi]!;
         const isLast = mi === models.length - 1;
         const started = Date.now();
-        emit?.('meta', { model });
         let text = '';
         let calls: { id: string; name: string; arguments: string }[] = [];
         let finishReason: string | null = null;
@@ -238,9 +239,9 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
 
     const payload = (t: Turn) =>
       t.kind === 'final'
-        ? { type: 'final', text: t.text, usage: t.usage, model: t.model }
+        ? { type: 'final', text: t.text, usage: t.usage }
         : t.kind === 'tool_use'
-          ? { type: 'tool_use', assistantContent: t.assistantContent, calls: t.calls, usage: t.usage, model: t.model }
+          ? { type: 'tool_use', assistantContent: t.assistantContent, calls: t.calls, usage: t.usage }
           : null;
 
     if (!wantStream) {
@@ -276,14 +277,14 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
    */
   router.add('POST', '/v1/sms/assist', async (c) => {
     const who = identify(c);
-    if (!cfg.kiloApiKey && !injected) throw new ApiError(503, 'ASSISTANT_DISABLED', DISABLED_MSG);
+    if (!cfg.llmApiKey && !injected) throw new ApiError(503, 'ASSISTANT_DISABLED', DISABLED_MSG);
     const v = new V(c.body);
     const text = v.str('text', { min: 8, max: SMS_ASSIST_MAX_CHARS });
     const operator = v.str('operator', { optional: true, max: 40 });
     v.done();
     const key = `sms:${who.id}`;
     if (!take(key, SMS_ASSIST_DAILY)) throw new ApiError(429, 'ASSISTANT_LIMIT', 'Atingiste o limite diário de pedidos de ajuda. Tenta novamente amanhã.');
-    const client = injected ?? (real ??= createKiloClient(cfg));
+    const client = injected ?? (real ??= createLlmClient(cfg));
     const messages: OpenAIMessage[] = [
       { role: 'system', content: SMS_ASSIST_PROMPT },
       { role: 'user', content: `Operadora provável: ${operator ?? 'desconhecida'}\nSMS:\n${text}` },
@@ -294,7 +295,7 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
       const started = Date.now();
       let out = '';
       try {
-        for await (const ev of client.chat({ model, messages, tools: [], maxTokens: 400, stream: false }, ac.signal)) if (ev.type === 'text') out += ev.text;
+        for await (const ev of client.chat({ model, messages, tools: [], maxTokens: 1500, stream: false }, ac.signal)) if (ev.type === 'text') out += ev.text;
       } catch (e) {
         log({ level: 'error', kind: 'sms_assist_model_failed', requestId: c.requestId, model, reason: String((e as { kind?: unknown })?.kind ?? 'error'), ms: Date.now() - started });
         if (ac.signal.aborted) break;
@@ -312,38 +313,4 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
   }, { auth: false });
 }
 
-const SMS_ASSIST_MAX_CHARS = 600;
-const SMS_ASSIST_DAILY = 20;
-
-const SMS_ASSIST_PROMPT = `Extrais dados de UMA SMS de uma operadora móvel de Moçambique (Vodacom, Movitel ou Tmcel) sobre pacotes de internet.
-O texto já vem sem números de telefone, códigos nem nomes ([número], [código], [nome]). Ignora esses marcadores.
-Responde APENAS com um objeto JSON, sem texto antes nem depois, com exatamente estes campos:
-{"kind":"activation"|"balance"|"other","packageName":string|null,"volumeMb":number|null,"bonusMb":number|null,"priceMt":number|null,"validityDays":number|null,"validityHours":number|null,"remainingMb":number|null}
-Regras:
-- kind "activation": a SMS confirma que um pacote foi ativado/comprado/renovado. "balance": informa o saldo de dados que resta. "other": qualquer outra coisa (publicidade, voz, dinheiro, erro).
-- Volumes em MB (1 GB = 1024 MB). priceMt em meticais. Validade em dias OU em horas (a outra a null).
-- Se um dado não estiver no texto, usa null. Nunca inventes valores nem adivinhes.`;
-
-/** Aceita só o objeto esperado; qualquer resposta fora do formato (ou com texto à volta) é recusada. */
-export function parseSmsAssist(raw: string): Record<string, unknown> | null {
-  const m = /\{[\s\S]*\}/.exec(raw);
-  if (!m) return null;
-  let o: unknown;
-  try {
-    o = JSON.parse(m[0]);
-  } catch {
-    return null;
-  }
-  if (!isObj(o)) return null;
-  const n = (x: unknown, max: number) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x <= max ? x : null);
-  return {
-    kind: o.kind === 'activation' || o.kind === 'balance' ? o.kind : 'other',
-    packageName: typeof o.packageName === 'string' && o.packageName.trim() ? o.packageName.trim().slice(0, 60) : null,
-    volumeMb: n(o.volumeMb, 2_000_000),
-    bonusMb: n(o.bonusMb, 2_000_000),
-    priceMt: n(o.priceMt, 100_000),
-    validityDays: n(o.validityDays, 400),
-    validityHours: n(o.validityHours, 9_600),
-    remainingMb: n(o.remainingMb, 2_000_000),
-  };
-}
+export { parseSmsAssist };

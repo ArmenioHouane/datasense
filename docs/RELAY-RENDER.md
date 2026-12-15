@@ -1,13 +1,13 @@
 # Relay do assistente no Render (só em horas definidas)
 
-O relay é o servidor em `server/` a correr no Render. Guarda a chave do Kilo e faz a ponte entre a app e a IA.
+O relay é o servidor em `server/` a correr no Render. Guarda a chave do fornecedor de IA e faz a ponte entre a app e a IA.
 A app em modo local não tem servidor próprio, por isso é por aqui que o assistente funciona.
 
 ## 1. Criar o serviço (uma vez)
 
 1. Em [render.com](https://render.com), **New › Blueprint**, e escolhe o repositório `datasense`.
    O Render lê o `render.yaml` e cria o serviço `datasense-relay` (plano gratuito, região Frankfurt).
-2. Quando pedir **KILO_API_KEY**, cola a chave. Fica só no Render; nunca vai para o repositório.
+2. Quando pedir **LLM_API_KEY**, cola a chave. Fica só no Render; nunca vai para o repositório.
 3. Espera pelo primeiro deploy e abre `https://<nome>.onrender.com/health`: deve responder `{"ok":true,...}`.
 
 O `AUTH_SECRET` é gerado pelo Render. Os limites (30 perguntas por instalação/dia, 60 por IP, 500 no total)
@@ -40,8 +40,8 @@ Sem `RENDER_SERVICE_ID` o workflow não faz nada.
 - **Arranque a frio:** no plano gratuito, um serviço que acabou de ser retomado (ou que esteve parado 15 min)
   demora até cerca de 1 minuto a responder. Convém que a janela comece uns minutos antes do uso real.
 - **Os limites estão em memória** e voltam a zero quando o serviço é suspenso e retomado.
-- **A chave do Kilo expira em cerca de 30 dias.** Quando caducar, o relay devolve "assistente indisponível" e
-  a app cai no "Perguntar" clássico. Para renovar: Render › o serviço › Environment › `KILO_API_KEY`.
+- **Se a chave deixar de valer** (expirada ou revogada), o relay devolve "assistente indisponível" e
+  a app cai no "Perguntar" clássico. Para renovar: Render › o serviço › Environment › `LLM_API_KEY`.
 - **Privacidade:** o relay não regista o conteúdo das perguntas, só modelo, tokens, duração e estado. Os modelos
-  gratuitos de terceiros podem registá-las do lado deles (o `kilo-auto/free` em especial).
+  gratuitos de terceiros podem registá-las do lado deles.
 - **Minutos do GitHub Actions:** o agendador corre 2 vezes por dia, cerca de 1 minuto cada.

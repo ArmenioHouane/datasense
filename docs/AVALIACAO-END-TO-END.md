@@ -115,8 +115,8 @@ Não existe. Para este produto é o ecrã principal: o utilizador quer ver “2,
 
 ### Arquitetura recomendada
 ```
-App ──pergunta──▶ /v1/assistant (servidor: autenticação, limites, chave do Kilo)
-                      │  Kilo Gateway (OpenAI-compatível; tools, streaming SSE)
+App ──pergunta──▶ /v1/assistant (servidor: autenticação, limites, chave do fornecedor)
+                      │  TokenHarbor (OpenAI-compatível; tools, streaming SSE)
 App ◀──tool_use─────┘  as tools correm NO TELEMÓVEL (os dados estão lá no modo local)
 App ──tool_result──▶ /v1/assistant ──▶ resposta final em streaming
 ```
@@ -125,8 +125,8 @@ App ──tool_result──▶ /v1/assistant ──▶ resposta final em streami
 - **Tools de ação** (a app mostra um cartão “Confirmar”, nunca executa sozinha): `register_package`, `add_balance_reading`, `set_alert`, `open_app_data_settings(package)`, `block_app_mobile_data` (se existir a VPN).
 - **Regras no *system prompt*:** números só a partir de tools; mostrar o cálculo (o cartão “Cálculo com os teus dados” já existe — manter); português de Moçambique; respostas curtas; dizer quando faltam dados.
 - **Fallback sem rede:** o motor de regex atual continua como resposta offline.
-- **Custos e controlo:** modelos gratuitos do Kilo Gateway em cadeia com fallback, limite diário por utilizador no servidor, registo de tokens por pedido.
-- **Modelo:** o relay usa o Kilo Gateway com uma cadeia de modelos gratuitos (`ASSISTANT_MODELS`: `meta/muse-ember-1.1:free`, `nvidia/nemotron-3.5-super-vl:free`, `kilo-auto/free`), com fallback automático e streaming SSE (o nemotron é pedido sem streaming). Custo por pergunta ≈ zero, mas sem garantias de qualidade/disponibilidade e com a privacidade dos modelos gratuitos (ver `server/README.md`). Decisão em aberto: migrar para um modelo pago se a qualidade não chegar.
+- **Custos e controlo:** modelos gratuitos do TokenHarbor em cadeia com fallback, limite diário por utilizador no servidor, registo de tokens por pedido.
+- **Modelo:** o relay usa o TokenHarbor com uma cadeia de modelos gratuitos (`ASSISTANT_MODELS`: `deepseek-v4.1-flash:free`, `muse-ember-1.1:free`, `mimo-v2.6-flash:free`), com fallback automático e streaming SSE. Custo por pergunta ≈ zero, mas sem garantias de qualidade/disponibilidade e com a privacidade dos modelos gratuitos (ver `server/README.md`). Decisão em aberto: migrar para um modelo pago se a qualidade não chegar.
 - **IA proativa** (mais valor que o chat): resumo semanal escrito pelo modelo a partir dos números já calculados; explicação de anomalias (“TikTok gastou 3× mais na terça entre 22h e 1h”); sugestão de renovação 6 h antes de expirar.
 
 ---
@@ -254,6 +254,6 @@ Sequência sugerida: lançar grátis → medir retenção → **comissão (1)** 
 
 1. **Canal de distribuição:** Play Store, APK direto, ou ambos (*flavors*)? Decide SMS, USSD por acessibilidade e meios de pagamento.
 2. **Servidor:** manter o modo local por omissão ou passar a local-first com conta opcional na cloud? A IA e o Premium precisam de um servidor de qualquer forma.
-3. **Modelo de IA:** modelos gratuitos do Kilo (custo zero, sem garantias) ou um modelo pago — medir a qualidade antes de decidir.
+3. **Modelo de IA:** modelos gratuitos do TokenHarbor (custo zero, sem garantias) ou um modelo pago — medir a qualidade antes de decidir.
 4. **Monetização principal:** comissão em pacotes (precisa de parceiro) ou subscrição.
 5. **Bloqueio de apps por VPN:** avançar? É a funcionalidade mais diferenciadora, mas a mais custosa de manter.

@@ -8,13 +8,13 @@ import type { AddressInfo } from 'node:net';
 import { loadConfig, type Config } from '../src/config.ts';
 import { openDb } from '../src/db.ts';
 import { startServer } from '../src/server.ts';
-import { createKiloClient, LlmError, type LlmClient, type LlmEvent, type LlmRequest } from '../src/assistant/kilo.ts';
+import { createLlmClient, LlmError, type LlmClient, type LlmEvent, type LlmRequest } from '../src/assistant/llm.ts';
 import { TOOL_NAMES, OPENAI_TOOLS } from '../src/assistant/prompt.ts';
 import { parseSmsAssist } from '../src/routes/assistant.ts';
 
-const M1 = 'meta/muse-ember-1.1:free';
-const M2 = 'nvidia/nemotron-3.5-super-vl:free';
-const M3 = 'kilo-auto/free';
+const M1 = 'deepseek-v4.1-flash:free';
+const M2 = 'muse-ember-1.1:free';
+const M3 = 'mimo-v2.6-flash:free';
 
 type Step = LlmEvent[] | Error | ((req: LlmRequest, signal: AbortSignal) => AsyncIterable<LlmEvent>);
 const httpErr = (status: number) => new LlmError('http', status);
@@ -42,7 +42,7 @@ async function setup(opts: { key?: string; limit?: number; steps?: Step[]; cfg?:
         },
       };
   const cfg = loadConfig(
-    { NODE_ENV: 'test', AUTH_SECRET: 'x'.repeat(40), PORT: '0', KILO_API_KEY: opts.key ?? 'kilo-test-secret', ASSISTANT_DAILY_LIMIT: String(opts.limit ?? 30) },
+    { NODE_ENV: 'test', AUTH_SECRET: 'x'.repeat(40), PORT: '0', LLM_API_KEY: opts.key ?? 'kilo-test-secret', ASSISTANT_DAILY_LIMIT: String(opts.limit ?? 30) },
     { port: 0, now: () => new Date('2026-12-10T18:41:00Z').getTime(), ...opts.cfg },
   );
   const db = openDb(join(dir, 't.db'));
@@ -112,8 +112,8 @@ test('assistente: validação do pedido (400)', async () => {
 });
 
 test('assistente: tools novas e nomes exportados', () => {
-  assert.equal(TOOL_NAMES.length, 11);
-  assert.equal(OPENAI_TOOLS.length, 11);
+  assert.equal(TOOL_NAMES.length, 14);
+  assert.equal(OPENAI_TOOLS.length, 14);
   const names = (OPENAI_TOOLS as any[]).map((t) => t.function.name);
   assert.deepEqual(names, [...TOOL_NAMES]);
   const open = (OPENAI_TOOLS as any[]).find((t) => t.function.name === 'open_screen').function.parameters;
@@ -131,15 +131,15 @@ test('assistente: não-stream tool_use -> tool_result -> final, com conversão O
     const r1 = await t.ask(q());
     assert.equal(r1.status, 200);
     assert.equal(r1.body.type, 'tool_use');
-    assert.equal(r1.body.model, M1);
+    assert.equal('model' in r1.body, false); // o modelo nunca vai para a app
     assert.deepEqual(r1.body.assistantContent, [{ type: 'text', text: 'A ver.' }, { type: 'tool_use', id: 'call_0', name: 'get_usage_summary', input: { days: 7 } }]);
     assert.deepEqual(r1.body.calls, [{ id: 'call_0', name: 'get_usage_summary', input: { days: 7 } }]);
     assert.deepEqual(r1.body.usage, { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 });
     const p = t.reqs[0]!;
     assert.equal(p.model, M1);
-    assert.equal(p.maxTokens, 2048);
+    assert.equal(p.maxTokens, 3072);
     assert.equal(p.stream, true);
-    assert.equal(p.tools.length, 11);
+    assert.equal(p.tools.length, 14);
     assert.equal(p.messages[0]!.role, 'system');
     assert.match((p.messages[0] as any).content, /Contexto da app/);
     assert.deepEqual(p.messages[1], { role: 'user', content: 'Quanto gastei esta semana?' });
@@ -175,7 +175,7 @@ test('assistente: tool sem argumentos ("") é aceite como {}', async () => {
   } finally { await t.close(); }
 });
 
-test('assistente: SSE meta -> delta -> final, com cabeçalhos', async () => {
+test('assistente: SSE delta -> final, com cabeçalhos', async () => {
   const t = await setup({ steps: [[{ type: 'activity' }, { type: 'text', text: 'Olá' }, { type: 'text', text: ' mundo' }, done()]] });
   try {
     const r = await t.sse(q());
@@ -183,10 +183,9 @@ test('assistente: SSE meta -> delta -> final, com cabeçalhos', async () => {
     assert.equal(r.headers.get('content-type'), 'text/event-stream; charset=utf-8');
     assert.equal(r.headers.get('cache-control'), 'no-cache, no-transform');
     assert.equal(r.headers.get('x-accel-buffering'), 'no');
-    assert.deepEqual(r.events.map((e) => e.event), ['meta', 'delta', 'delta', 'final']);
-    assert.deepEqual(r.events[0]!.data, { model: M1 });
-    assert.equal(r.events[3]!.data.text, 'Olá mundo');
-    assert.equal(r.events[3]!.data.model, M1);
+    assert.deepEqual(r.events.map((e) => e.event), ['delta', 'delta', 'final']);
+    assert.equal(r.events[2]!.data.text, 'Olá mundo');
+    assert.equal('model' in r.events[2]!.data, false);
   } finally { await t.close(); }
 });
 
@@ -194,26 +193,25 @@ test('assistente: SSE termina com tool_use', async () => {
   const t = await setup({ steps: [[{ type: 'tool_calls', calls: [{ id: 'a', name: 'get_insights', arguments: '{}' }] }, done()]] });
   try {
     const r = await t.sse(q());
-    assert.deepEqual(r.events.map((e) => e.event), ['meta', 'tool_use']);
-    assert.deepEqual(r.events[1]!.data.calls, [{ id: 'a', name: 'get_insights', input: {} }]);
+    assert.deepEqual(r.events.map((e) => e.event), ['tool_use']);
+    assert.deepEqual(r.events[0]!.data.calls, [{ id: 'a', name: 'get_insights', input: {} }]);
   } finally { await t.close(); }
 });
 
-test('assistente: fallback antes de texto -> novo meta; super-vl pede stream:false', async () => {
+test('assistente: fallback antes de texto, sem revelar o modelo', async () => {
   const t = await setup({ steps: [httpErr(503), say('Resposta do 2.')] });
   try {
     const r = await t.sse(q());
-    assert.deepEqual(r.events.map((e) => e.event), ['meta', 'meta', 'delta', 'final']);
-    assert.equal(r.events[1]!.data.model, M2);
+    assert.deepEqual(r.events.map((e) => e.event), ['delta', 'final']);
     assert.equal(t.reqs[0]!.stream, true);
     assert.equal(t.reqs[1]!.model, M2);
-    assert.equal(t.reqs[1]!.stream, false);
+    assert.equal(t.reqs[1]!.stream, true);
     // não-stream também faz fallback
     const t2 = await setup({ steps: [[{ type: 'activity' }], say('ok')] });
     try {
       const r2 = await t2.ask(q());
       assert.equal(r2.body.type, 'final');
-      assert.equal(r2.body.model, M2);
+      assert.equal('model' in r2.body, false);
     } finally { await t2.close(); }
   } finally { await t.close(); }
 });
@@ -222,8 +220,8 @@ test('assistente: sem fallback depois de texto -> error terminal, sem reembolso'
   const t = await setup({ limit: 1, steps: [async function* () { yield { type: 'text', text: 'Parcial' } as LlmEvent; throw new LlmError('idle'); }] });
   try {
     const r = await t.sse(q());
-    assert.deepEqual(r.events.map((e) => e.event), ['meta', 'delta', 'error']);
-    assert.equal(r.events[2]!.data.code, 'ASSISTANT_UNAVAILABLE');
+    assert.deepEqual(r.events.map((e) => e.event), ['delta', 'error']);
+    assert.equal(r.events[1]!.data.code, 'ASSISTANT_UNAVAILABLE');
     assert.equal(t.reqs.length, 1);
     assert.equal((await t.ask(q())).status, 429);
   } finally { await t.close(); }
@@ -244,7 +242,7 @@ test('assistente: todos falham -> 502; com 401 -> 503 DISABLED; quota reembolsad
     try {
       const r3 = await t3.sse(q());
       assert.equal(r3.status, 200);
-      assert.deepEqual(r3.events.map((e) => e.event), ['meta', 'meta', 'meta', 'error']);
+      assert.deepEqual(r3.events.map((e) => e.event), ['error']);
       assert.equal(r3.events.at(-1)!.data.code, 'ASSISTANT_DISABLED');
     } finally { await t3.close(); }
   } finally { await t.close(); }
@@ -276,7 +274,6 @@ test('assistente: refusal/content_filter e resposta vazia -> texto genérico', a
     const r = await t2.ask(q());
     assert.equal(r.status, 200);
     assert.match(r.body.text, /Não consegui formular/);
-    assert.equal(r.body.model, M3);
   } finally { await t2.close(); }
 });
 
@@ -407,7 +404,7 @@ test('kilo: SSE com texto em vários chunks, reasoning e usage', async () => {
     'data: [DONE]\n\n',
   ] }));
   try {
-    const c = createKiloClient({ kiloApiKey: 'kilo-key-123', kiloBaseUrl: k.url });
+    const c = createLlmClient({ llmApiKey: 'kilo-key-123', llmBaseUrl: k.url });
     const ev = await collect(c.chat(baseReq(true), new AbortController().signal));
     assert.deepEqual(ev, [
       { type: 'activity' },
@@ -433,7 +430,7 @@ test('kilo: tool_calls fragmentados são juntados; ids em falta ganham call_<n>'
     'data: [DONE]\n\n',
   ] }));
   try {
-    const c = createKiloClient({ kiloApiKey: 'k', kiloBaseUrl: k.url });
+    const c = createLlmClient({ llmApiKey: 'k', llmBaseUrl: k.url });
     const ev = (await collect(c.chat(baseReq(true), new AbortController().signal))).filter((e) => e.type !== 'activity');
     assert.deepEqual(ev, [
       { type: 'tool_calls', calls: [{ id: 'abc', name: 'get_usage_summary', arguments: '{"days":7}' }, { id: 'call_1', name: 'get_insights', arguments: '{}' }] },
@@ -448,7 +445,7 @@ test('kilo: sem streaming emite texto inteiro + tool_calls + done; erros HTTP t�
     ? { json: { choices: [{ message: { content: 'Tudo.', tool_calls: [{ id: 'x1', type: 'function', function: { name: 'get_insights', arguments: '{}' } }, { type: 'function', function: { name: 'list_packages', arguments: '{}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 9, completion_tokens: 3 } } }
     : { status: 401, json: { error: 'segredo-do-corpo' } }));
   try {
-    const c = createKiloClient({ kiloApiKey: 'k', kiloBaseUrl: k.url });
+    const c = createLlmClient({ llmApiKey: 'k', llmBaseUrl: k.url });
     const ev = await collect(c.chat(baseReq(false), new AbortController().signal));
     assert.deepEqual(ev, [
       { type: 'text', text: 'Tudo.' },
@@ -463,11 +460,11 @@ test('kilo: sem streaming emite texto inteiro + tool_calls + done; erros HTTP t�
 test('kilo: timeout do primeiro chunk e abort externo', async () => {
   const k = await fakeKilo(() => ({ sse: [chunk({ content: 'x' })], delayMs: 400 }));
   try {
-    const c = createKiloClient({ kiloApiKey: 'k', kiloBaseUrl: k.url }, { streamFirstMs: 60 });
+    const c = createLlmClient({ llmApiKey: 'k', llmBaseUrl: k.url }, { streamFirstMs: 60 });
     await assert.rejects(collect(c.chat(baseReq(true), new AbortController().signal)), (e: any) => e instanceof LlmError && e.kind === 'timeout');
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 30);
-    const c2 = createKiloClient({ kiloApiKey: 'k', kiloBaseUrl: k.url });
+    const c2 = createLlmClient({ llmApiKey: 'k', llmBaseUrl: k.url });
     await assert.rejects(collect(c2.chat(baseReq(true), ac.signal)), (e: any) => e instanceof LlmError && e.kind === 'aborted');
   } finally { await k.close(); }
 });

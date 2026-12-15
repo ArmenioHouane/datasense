@@ -1,7 +1,7 @@
 # Assistente de IA (Perguntar)
 
 O assistente corre num relay `POST /v1/assistant` (sem estado). O servidor chama os modelos; as **tools correm no telemóvel**
-e só devolvem resultados agregados (≤ 8 KB). A resposta chega em **streaming** (SSE: `meta`, `delta`, `tool_use`, `final`, `error`).
+e só devolvem resultados agregados (≤ 8 KB). A resposta chega em **streaming** (SSE: `delta`, `tool_use`, `final`, `error`; o modelo nunca é enviado à app).
 
 ## Modo servidor vs. modo local
 
@@ -19,13 +19,13 @@ e só devolvem resultados agregados (≤ 8 KB). A resposta chega em **streaming*
 
 - As mensagens da conversa (só texto), os resultados agregados das tools, a hora atual, o fuso e a operadora.
 - **Nunca** o nome, o telefone nem o email. O id de instalação é aleatório e não identifica a pessoa.
-- O texto das perguntas pode ser registado pelos fornecedores dos modelos gratuitos (Meta, NVIDIA, Kilo): a app avisa no
+- O texto das perguntas pode ser registado pelo fornecedor de IA (a app não mostra qual nem que modelo): a app avisa no
   consentimento (chave `ds.assistantConsent.v2`) e aconselha a não escrever dados pessoais.
 
 ## Tools
 
 `get_active_package`, `get_usage_by_app`, `get_usage_summary`, `get_package_history`, `get_ideal_plan`, `get_hourly_pattern`,
-`propose_register_package`, `list_packages`, `get_usage_by_day`, `get_insights`, `open_screen`.
+`propose_register_package`, `list_packages`, `get_usage_by_day`, `get_insights`, `open_screen`, `get_package_forecast`, `compare_periods`.
 
 - `open_screen` não navega: a UI mostra um botão “Abrir …” que o utilizador toca.
 - `get_usage_by_day` faz um `usage.overview` por dia local (até 30, em lotes de 5): o `heatmap` agrega por dia da semana e
