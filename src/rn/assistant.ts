@@ -3,6 +3,7 @@ import { getApiUrl, isLocalUrl } from './server';
 import { readJson, writeJson } from './storage';
 import { streamAssistant } from '../api/assistantStream';
 import { buildUrl } from '../api/client';
+import { directAssistantCall, directKey } from '../assistant/direct';
 import { getInstallId, INSTALL_ID_KEY } from '../assistant/installId';
 import type { AssistantCallbacks, AssistantRequest, AssistantResponse } from '../assistant/types';
 
@@ -10,7 +11,7 @@ import type { AssistantCallbacks, AssistantRequest, AssistantResponse } from '..
 export const assistantRelayUrl = () => (process.env.EXPO_PUBLIC_ASSISTANT_URL ?? '').trim().replace(/\/+$/, '');
 
 /** Modo local sem relay configurado → o assistente fica indisponível (usa o “Perguntar” clássico). */
-export const assistantReachable = () => !isLocalUrl(getApiUrl()) || assistantRelayUrl() !== '';
+export const assistantReachable = () => directKey() !== '' || !isLocalUrl(getApiUrl()) || assistantRelayUrl() !== '';
 
 export const installId = () => getInstallId({ read: () => readJson<string>(INSTALL_ID_KEY), write: (v) => writeJson(INSTALL_ID_KEY, v) });
 
@@ -26,6 +27,8 @@ async function streamingFetch(): Promise<typeof fetch> {
 
 /** Chamada ao relay com streaming; devolve a resposta terminal (final | tool_use). */
 export async function assistantCall(req: AssistantRequest, signal: AbortSignal, cb: AssistantCallbacks = {}): Promise<AssistantResponse> {
+  // Chave embutida na app: fala directo com o fornecedor, sem relay.
+  if (directKey()) return directAssistantCall(req, signal, cb);
   const local = isLocalUrl(getApiUrl());
   const base = local ? assistantRelayUrl() : client.baseUrl();
   let out = null as AssistantResponse | null;

@@ -18,7 +18,7 @@ import type { TabScreenProps } from '@/navigation/types';
 type Proposal = { packageId: string; activatedAt: number | null; name: string; state: 'idle' | 'busy' | 'done' | 'cancelled' };
 type Msg = { id: string; me: boolean; text: string; calc?: string | null; typing?: boolean; error?: boolean; retry?: string; status?: string; ai?: boolean; proposal?: Proposal; interrupted?: boolean; screens?: { screen: SuggestedScreen; reason?: string }[] };
 const AI_NOTE = 'Resposta gerada por IA (modelos gratuitos de terceiros, que podem registar as perguntas); pode conter erros. Não escrevas dados pessoais.';
-const CONSENT_BODY = 'O Perguntar usa IA de modelos gratuitos de terceiros (Meta, NVIDIA, Kilo), que podem registar as tuas perguntas. Os resumos dos teus dados (sem nome nem telefone) saem do telemóvel para responder. Não escrevas dados pessoais. Aceitas?';
+const CONSENT_BODY = 'O Perguntar usa IA de terceiros, que pode registar as tuas perguntas. Os resumos dos teus dados (sem nome nem telefone) saem do telemóvel para responder. Não escrevas dados pessoais. Aceitas?';
 /** Nomes em português dos ecrãs que o assistente pode sugerir. */
 const SCREEN_LABELS: Record<SuggestedScreen, string> = {
   Packages: 'Pacotes', Usage: 'Consumo', Insights: 'Insights', Behavior: 'Comportamento', Catalog: 'Catálogo', ActivationTime: 'Hora de ativação',

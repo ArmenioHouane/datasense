@@ -1,11 +1,21 @@
 import { client } from './api';
 import { getApiUrl, isLocalUrl } from './server';
 import { assistantRelayUrl, installId } from './assistant';
+import { directKey, directSmsAssist } from '../assistant/direct';
 import { buildUrl } from '../api/client';
 import type { AssistTransport } from '../sms/assist';
 
 /** Pedido único (sem streaming) ao relay: POST /v1/sms/assist com o texto JÁ limpo. Só corre por toque do utilizador. */
 export const callSmsAssist: AssistTransport = async (body) => {
+  if (directKey()) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 60_000);
+    try {
+      return await directSmsAssist(body, ac.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const local = isLocalUrl(getApiUrl());
   const base = local ? assistantRelayUrl() : client.baseUrl();
   if (!base) throw Object.assign(new Error('Sem relay configurado'), { code: 'NO_RELAY' });

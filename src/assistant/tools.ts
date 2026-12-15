@@ -45,6 +45,9 @@ export const TOOL_LABELS: Record<string, string> = {
   get_usage_by_day: 'o consumo por dia',
   get_insights: 'os insights',
   open_screen: 'o ecrã sugerido',
+  get_package_forecast: 'a projeção do pacote',
+  compare_periods: 'a comparação de períodos',
+  get_habits: 'os teus hábitos de consumo',
 };
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -205,6 +208,62 @@ async function run(name: string, input: Record<string, unknown>, e: ToolEnv): Pr
       const l = await e.api.insights.list();
       const clip = (v: unknown, n: number) => String(v ?? '').slice(0, n);
       return { insights: (l.insights ?? []).slice(0, 8).map((i) => ({ title: clip(i.title, 80), body: clip(i.body, 220), kind: i.kind })) };
+    }
+    case 'get_package_forecast': {
+      const l = await e.api.records.list('active');
+      const a = [...l.records].filter((r) => r.status === 'active').sort((x, y) => y.activatedAt - x.activatedAt)[0];
+      if (!a) return { active: null };
+      const o = await e.api.usage.overview(now - 7 * DAY, now);
+      const avg = o.mobile.gb / 7;
+      const daysLeft = a.expiresAt ? Math.max(0, (a.expiresAt - now) / DAY) : null;
+      const daysUntilEmpty = avg > 0.001 ? a.freeGb / avg : null;
+      const projectedUseGb = daysLeft === null ? null : avg * daysLeft;
+      return {
+        package: rec(e, a),
+        remainingGb: r2(a.freeGb),
+        daysUntilExpiry: daysLeft === null ? null : r1(daysLeft),
+        avgMobileGbPerDay7d: r2(avg),
+        daysUntilEmptyAtThisRate: daysUntilEmpty === null ? null : r1(daysUntilEmpty),
+        willRunOutBeforeExpiry: daysUntilEmpty !== null && daysLeft !== null ? daysUntilEmpty < daysLeft : null,
+        projectedLossGb: projectedUseGb === null ? null : r2(Math.max(0, a.freeGb - projectedUseGb)),
+        projectedShortfallGb: projectedUseGb === null ? null : r2(Math.max(0, projectedUseGb - a.freeGb)),
+      };
+    }
+    case 'get_habits': {
+      const [h, a] = await Promise.all([e.api.usage.heatmap(now - 14 * DAY, now, { net: 'mobile' }), e.api.usage.apps(now - 7 * DAY, now, { net: 'mobile' })]);
+      const hours = (h.hourTotals ?? []).map((v) => Math.round(v));
+      const totalMb = hours.reduce((x, y) => x + y, 0);
+      const days = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
+      const dayMb = (h.mb ?? []).map((row) => Math.round(row.reduce((x, y) => x + y, 0)));
+      const peakHour = hours.indexOf(Math.max(0, ...hours));
+      const peakDay = dayMb.indexOf(Math.max(0, ...dayMb));
+      const nightMb = hours.slice(0, 6).reduce((x, y) => x + y, 0);
+      return {
+        windowDays: 14,
+        timeZone: h.timeZone,
+        avgMobileGbPerDay: r2(totalMb / 1024 / 14),
+        peakHour: totalMb > 0 ? peakHour : null,
+        busiestWeekday: totalMb > 0 ? days[peakDay] : null,
+        weekdayMb: Object.fromEntries(days.map((d, i) => [d, dayMb[i] ?? 0])),
+        nightSharePct: totalMb > 0 ? r1((nightMb / totalMb) * 100) : null,
+        backgroundSharePct: a.totalGb > 0 ? r1((a.backgroundGb / a.totalGb) * 100) : null,
+        topApps7d: a.apps.slice(0, 4).map((x) => ({ app: String(x.label).slice(0, 40), sharePct: r1(x.share * 100), gb: r2(x.gb) })),
+      };
+    }
+    case 'compare_periods': {
+      const days = intIn(input.days, 7, 1, 30);
+      const [cur, prev] = await Promise.all([e.api.usage.overview(now - days * DAY, now), e.api.usage.overview(now - 2 * days * DAY, now - days * DAY)]);
+      const c = cur.mobile.gb;
+      const p = prev.mobile.gb;
+      return {
+        days,
+        currentMobileGb: r2(c),
+        previousMobileGb: r2(p),
+        diffGb: r2(c - p),
+        changePct: p > 0.001 ? r1(((c - p) / p) * 100) : null,
+        currentWifiGb: r2(cur.wifi.gb),
+        previousWifiGb: r2(prev.wifi.gb),
+      };
     }
     case 'open_screen': {
       // NUNCA navega: só sugere; a UI mostra um botão que o utilizador toca.
