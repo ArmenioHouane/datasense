@@ -130,8 +130,8 @@ jobs:
           fi
           check "partilha de texto (SEND)" "$MAN" 'android.intent.action.SEND'
           check "permissão READ_SMS" "$MAN" 'android.permission.READ_SMS'
-          check "serviço da velocidade da rede" "$MAN" 'NetSpeedService'
-          check "serviço de acessibilidade USSD" "$MAN" 'UssdAccessibilityService'
+          check "serviço da velocidade da rede" modules/datasense-native/android/src/main/AndroidManifest.xml 'NetSpeedService'
+          check "serviço de acessibilidade USSD" modules/datasense-native/android/src/main/AndroidManifest.xml 'UssdAccessibilityService'
           if [ "$fail" = 1 ]; then
             echo "--- autolinking (resumo) ---"; head -c 1500 autolinking.json
             echo; echo "--- manifesto ---"; cat "$MAN"
