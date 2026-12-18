@@ -232,7 +232,7 @@ test('stream: cancelamento com texto parcial continua a ser cancelled', async ()
   assert.deepEqual(r, { kind: 'cancelled' });
 });
 
-test('ciclo: open_screen → screens (sem repetidos, máx. 2, só do enum)', async () => {
+test('ciclo: open_screen → screens (sem repetidos, máx. 3, só do enum)', async () => {
   const script: AssistantResponse[] = [
     { type: 'tool_use', assistantContent: [], calls: [
       { id: 'a', name: 'open_screen', input: { screen: 'Usage', reason: 'ver consumo' } },
@@ -245,7 +245,7 @@ test('ciclo: open_screen → screens (sem repetidos, máx. 2, só do enum)', asy
   ];
   const r = await runAssistant({ call: async () => script.shift()!, question: 'q', context: ctx, tools: env() });
   assert.ok(r.kind === 'final');
-  assert.deepEqual(r.screens, [{ screen: 'Usage', reason: 'ver consumo' }, { screen: 'SettingsAlerts' }]);
+  assert.deepEqual(r.screens, [{ screen: 'Usage', reason: 'ver consumo' }, { screen: 'SettingsAlerts' }, { screen: 'Packages' }]);
 });
 
 const months = [

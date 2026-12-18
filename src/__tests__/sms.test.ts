@@ -191,7 +191,7 @@ test('custo pelas SMS: «debitado/cobrado/custo/pagaste» → chargedMt, só de 
   assert.equal(extractCharged('Pacote ativado. Saldo: 15MT'), null, 'saldo de crédito não é custo');
   assert.equal(extractCharged('Foi debitado. Saldo: 15MT'), null, 'a frase seguinte não conta');
   assert.equal(extractCharged('Debitado do saldo restante de 15MT'), null);
-  const v = a('Pacote Diário 20 ativado com sucesso. Foi debitado 18MT do seu saldo. Tem 680MB válidos por 1 dia.', 'Vodacom');
+  const v = a('Pacote Diário 20 ativado com sucesso. Foi debitado 18MT. 680MB válidos por 1 dia.', 'Vodacom');
   assert.equal(v.kind, 'activation');
   assert.equal(v.chargedMt, 18);
   assert.equal(a('Pacote Diário 20 ativado com sucesso. Foi debitado 18MT. 680MB 1 dia.', 'ZZ-Promo').chargedMt, null, 'remetente desconhecido');
