@@ -19,11 +19,11 @@ export type { AssistantMessage } from '../assistant/prompt.ts';
 type Block = Record<string, unknown>;
 
 const MAX_MESSAGES = 40;
-const MAX_TOTAL_BYTES = 60 * 1024;
+const MAX_TOTAL_BYTES = 200 * 1024;
 const MAX_TOOL_RESULT_BYTES = 8 * 1024;
 const MAX_BLOCKS_PER_MESSAGE = 50;
 // Os modelos com raciocínio gastam parte do limite a pensar: folga para o texto e as tools.
-const MAX_TOKENS = 3072;
+const MAX_TOKENS = 6144;
 const INSTALL_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 const UNAVAILABLE_MSG = 'O assistente não conseguiu responder agora. Tenta novamente daqui a pouco.';
@@ -69,7 +69,7 @@ function parseMessages(raw: unknown[]): AssistantMessage[] {
     out.push({ role, content: m.content as Block[] });
   });
   if (out[out.length - 1]!.role !== 'user') throw badRequest('A última mensagem tem de ser do utilizador');
-  if (bytes(JSON.stringify(out)) > MAX_TOTAL_BYTES) throw badRequest('Conversa demasiado grande (máx. 60 KB)');
+  if (bytes(JSON.stringify(out)) > MAX_TOTAL_BYTES) throw badRequest('Conversa demasiado grande (máx. 200 KB)');
   return out;
 }
 
@@ -137,6 +137,7 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
     const now = cv.num('now', { min: 0 });
     const timeZone = cv.str('timeZone', { max: 64 });
     const operator = cv.str('operator', { max: 40 });
+    const summary = cv.str('summary', { max: 600, optional: true });
     cv.done();
 
     // Quotas (todas ou nenhuma).
@@ -150,7 +151,7 @@ export function assistantRoutes(router: Router, cfg: Config, db: DB, log: (line:
     }
     const refundAll = () => taken.forEach(refund);
 
-    const openai = toOpenAIMessages(messages, contextText({ now: now!, timeZone: timeZone!, operator: operator! }));
+    const openai = toOpenAIMessages(messages, contextText({ now: now!, timeZone: timeZone!, operator: operator!, summary }));
     const client = injected ?? (real ??= createLlmClient(cfg));
     const models = cfg.assistantModels;
     const requestId = c.requestId;

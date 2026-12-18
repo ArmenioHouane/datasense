@@ -11,7 +11,7 @@ import CATALOG from './fixtures/catalog.json';
 import type { DataPackage, Operator, PackageRecord } from '../api/types';
 import { buildDetections, smsKey } from '../sms/detect';
 import { safeSender, sanitizeSms } from '../sms/sanitize';
-import { analyzeSms, extractVolumes, extractValidUntil, looksLikeOperatorSms, norm, type SmsInput } from '../sms/parse';
+import { analyzeSms, extractCharged, extractVolumes, extractValidUntil, isOperatorShapedSender, looksLikeOperatorSms, norm, type SmsInput } from '../sms/parse';
 
 const cat = CATALOG as unknown as { packages: DataPackage[]; operators: Operator[] };
 const T = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
@@ -160,6 +160,42 @@ test('não regista: falhas, avisos, publicidade, M-Pesa, mensagens pessoais', ()
   assert.equal(looksLikeOperatorSms({ body: 'Tens 2GB para me passar?', sender: '+258841234567' }, cat.operators), false);
   assert.equal(looksLikeOperatorSms({ body: 'Pacote Semanal 200 ativado: 6.5GB', sender: 'VODACOM' }, cat.operators), true);
   assert.equal(looksLikeOperatorSms({ body: 'Recebeste 800MB NetGiro', sender: 'Tmcel' }, cat.operators), true);
+});
+
+test('privacidade: só remetentes de operadora (nome ou código curto); pessoas e sem remetente nunca', () => {
+  const ops = cat.operators;
+  // números de telemóvel normais, em qualquer formato, mesmo com texto «de operadora»
+  for (const s of ['+258841234567', '841234567', '258821234567', '+258 84 123 4567', '00258861234567']) {
+    assert.equal(looksLikeOperatorSms({ body: 'Pacote Semanal 200 ativado: 6.5GB. Saldo de dados 2GB', sender: s }, ops), false, s);
+  }
+  assert.equal(looksLikeOperatorSms({ body: 'Pacote ativado: 6.5GB', sender: null }, ops), false);
+  assert.equal(looksLikeOperatorSms({ body: 'Pacote ativado: 6.5GB', sender: '' }, ops), false);
+  // sem o remetente na lista, o antigo fallback por palavras-chave já não chega: exige remetente com forma de operadora
+  assert.equal(looksLikeOperatorSms({ body: 'O teu pacote de dados: 2GB', sender: 'ZZ-Promo' }, ops), true);
+  assert.equal(looksLikeOperatorSms({ body: 'Olá, quando passas aí? 2GB de fotos', sender: 'ZZ-Promo' }, ops), false);
+  assert.equal(looksLikeOperatorSms({ body: 'Saldo de dados 1GB', sender: 'a@b.com' }, ops), false);
+  // códigos curtos conhecidos e desconhecidos
+  assert.equal(looksLikeOperatorSms({ body: 'Saldo: 1GB', sender: '111' }, ops), true);
+  assert.equal(isOperatorShapedSender('84100'), true);
+  assert.equal(isOperatorShapedSender('Vodacom'), true);
+  assert.equal(isOperatorShapedSender('+258841234567'), false);
+  assert.equal(isOperatorShapedSender('1234567890'), false);
+});
+
+test('custo pelas SMS: «debitado/cobrado/custo/pagaste» → chargedMt, só de remetente de operadora', () => {
+  assert.equal(extractCharged('Foi debitado o valor de 20,00MT do seu saldo.'), 20);
+  assert.equal(extractCharged('Cobrado 45 MT pelo pacote.'), 45);
+  assert.equal(extractCharged('Custo: 100MT. Valido 7 dias.'), 100);
+  assert.equal(extractCharged('Pagaste 50MT pelo Diario 50'), 50);
+  assert.equal(extractCharged('Pagamento de 200 MT efetuado'), 200);
+  assert.equal(extractCharged('Pacote ativado. Saldo: 15MT'), null, 'saldo de crédito não é custo');
+  assert.equal(extractCharged('Foi debitado. Saldo: 15MT'), null, 'a frase seguinte não conta');
+  assert.equal(extractCharged('Debitado do saldo restante de 15MT'), null);
+  const v = a('Pacote Diário 20 ativado com sucesso. Foi debitado 18MT do seu saldo. Tem 680MB válidos por 1 dia.', 'Vodacom');
+  assert.equal(v.kind, 'activation');
+  assert.equal(v.chargedMt, 18);
+  assert.equal(a('Pacote Diário 20 ativado com sucesso. Foi debitado 18MT. 680MB 1 dia.', 'ZZ-Promo').chargedMt, null, 'remetente desconhecido');
+  assert.equal(a('Saldo de dados: 2.70GB. Debitado 5MT', 'Vodacom').chargedMt, null, 'só ativações');
 });
 
 test('hora de ativação: SMS colada (sem data) usa a validade; com data incoerente usa a data da SMS', () => {

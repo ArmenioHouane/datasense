@@ -21,7 +21,18 @@ export function SimScreen(_: RootScreenProps<'SettingsSim'>) {
   const updateProfile = useSessionStore((s) => s.updateProfile);
   const { catalog, loading, error, updatedAt, load } = useCatalogStore();
   const [sims, setSims] = useState<DetectedSim[] | null>(null);
-  useEffect(() => void getSimCards().then(setSims), []);
+  const [simLoading, setSimLoading] = useState(false);
+  const detectSims = async () => {
+    setSimLoading(true);
+    try {
+      setSims(await getSimCards());
+    } finally {
+      setSimLoading(false);
+    }
+  };
+  useEffect(() => {
+    if (HAS_NATIVE && settings.dualSim) void detectSims();
+  }, [settings.dualSim]);
   // O utilizador liga o serviço nas Definições do Android; ao voltar, atualiza o estado.
   const [ussdOn, setUssdOn] = useState(ussdServiceEnabled());
   useEffect(() => {
@@ -56,6 +67,16 @@ export function SimScreen(_: RootScreenProps<'SettingsSim'>) {
               <ListItem key={op} testID={`opsel-${op}`} selected={user.operator === op} chevron={false} onPress={() => void chooseOperator(op)} leading={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}><Radio selected={user.operator === op} /><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS[op] + '22', alignItems: 'center', justifyContent: 'center' }}><Icon name="sim" filled color={COLORS[op]} size={22} /></View></View>} title={catalog?.operators.find((o) => o.id === op)?.name ?? op} />
             ))}
         {HAS_NATIVE ? <ListItem leading={<LeadingIcon name="phone" />} title="Medir os dois SIM" subtitle="Separa consumo e pacotes por cartão" trailing={<Switch value={settings.dualSim} onValueChange={(v) => void update({ dualSim: v })} accessibilityLabel="Medir os dois SIM" />} /> : null}
+        {HAS_NATIVE && (!sims || !sims.length) ? (
+          <ListItem
+            testID="detect-sim"
+            leading={<LeadingIcon name="sim" />}
+            title="Detetar cartões SIM"
+            subtitle="O Android chama «telefone» a esta permissão, mas o DataSense lê apenas a operadora e a ranhura de dados."
+            trailing={<Button label={simLoading ? 'A ler…' : 'Detetar'} size="small" variant="tonal" loading={simLoading} onPress={() => void detectSims()} />}
+            chevron={false}
+          />
+        ) : null}
       </ListGroup>
       {!HAS_NATIVE ? <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginHorizontal: 16, marginTop: -8, marginBottom: 8 }}>A deteção do cartão SIM existe na app Android.</Text> : null}
       <SectionHeader title="Catálogo de pacotes" />

@@ -23,7 +23,12 @@ export type Config = {
 };
 
 export const DEFAULT_LLM_BASE_URL = 'https://tokenharbor.ai/v1';
-/** Por ordem: o primeiro é o mais rápido a chamar tools; os seguintes só entram se o anterior falhar. */
+/**
+ * Cadeia por omissão (gratuitos, só como fallback). Configura-a com ASSISTANT_MODELS (separados por vírgulas).
+ * O PRIMEIRO deve ser um modelo com bom tool-calling (segue o schema, chama várias tools em paralelo e não
+ * inventa números): é ele que responde quase sempre. Os seguintes só entram se o anterior falhar ou esgotar
+ * os tempos (ver DEFAULT_TIMEOUTS em assistant/llm.ts: 15 s até ao 1.º byte, 12 s de inatividade).
+ */
 export const DEFAULT_ASSISTANT_MODELS = ['deepseek-v4.1-flash:free', 'muse-ember-1.1:free', 'mimo-v2.6-flash:free'];
 
 function int(v: string | undefined, d: number): number {
@@ -50,10 +55,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     llmApiKey: (env.LLM_API_KEY ?? '').trim(),
     llmBaseUrl: (env.LLM_BASE_URL ?? '').trim() || DEFAULT_LLM_BASE_URL,
     assistantModels: models.length ? models : DEFAULT_ASSISTANT_MODELS,
-    assistantDailyLimit: int(env.ASSISTANT_DAILY_LIMIT, 30),
+    assistantDailyLimit: int(env.ASSISTANT_DAILY_LIMIT, 300),
     assistantAnon: env.ASSISTANT_ANON === '1' || env.ASSISTANT_ANON === 'true',
-    assistantAnonIpDailyLimit: int(env.ASSISTANT_ANON_IP_DAILY_LIMIT, 60),
-    assistantGlobalDailyLimit: int(env.ASSISTANT_GLOBAL_DAILY_LIMIT, 2000),
+    assistantAnonIpDailyLimit: int(env.ASSISTANT_ANON_IP_DAILY_LIMIT, 600),
+    assistantGlobalDailyLimit: int(env.ASSISTANT_GLOBAL_DAILY_LIMIT, 50000),
     env: mode,
     now: () => Date.now(),
     ...overrides,

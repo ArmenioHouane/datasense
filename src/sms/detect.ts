@@ -22,13 +22,28 @@ export type Detection = {
   remainingGb: number | null;
   /** Registo a atualizar (SMS de saldo). */
   recordId: string | null;
+  /** Valor realmente cobrado segundo a SMS (ativação); null se a SMS não o diz. */
+  chargedMt: number | null;
 };
+
+/** Cache de análises por chave de SMS: cada SMS é interpretada uma só vez por leitura (null = não é de operadora). */
+export type AnalysisCache = Map<string, SmsAnalysis | null>;
+
+type Opts = { handled: Set<string>; operator: OperatorId | null; now: number; maxAgeDays?: number; cache?: AnalysisCache };
+
+function analyzed(sms: InboxMessage, key: string, catalog: CatalogLike, opts: Opts): SmsAnalysis | null {
+  const hit = opts.cache?.get(key);
+  if (hit !== undefined) return hit;
+  const a = looksLikeOperatorSms(sms, catalog.operators) ? analyzeSms({ body: sms.body, sender: sms.sender, date: sms.date }, catalog, { defaultOperator: opts.operator, now: opts.now }) : null;
+  opts.cache?.set(key, a);
+  return a;
+}
 
 export const smsKey = (m: Pick<InboxMessage, 'sender' | 'date'>) => `sms:${(m.sender ?? '?').toLowerCase().replace(/[^a-z0-9]/g, '')}:${m.date}`;
 
 const MATCH_WINDOW = 20 * 60_000;
 
-export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, records: PackageRecord[], opts: { handled: Set<string>; operator: OperatorId | null; now: number; maxAgeDays?: number }): Detection[] {
+export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, records: PackageRecord[], opts: Opts): Detection[] {
   const since = opts.now - (opts.maxAgeDays ?? 30) * 86_400_000;
   const out: Detection[] = [];
   const balanceFor = new Set<string>();
@@ -39,8 +54,8 @@ export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, rec
     if (sms.date < since) continue;
     const key = smsKey(sms);
     const handled = opts.handled.has(key);
-    if (!looksLikeOperatorSms(sms, catalog.operators)) continue;
-    const a = analyzeSms({ body: sms.body, sender: sms.sender, date: sms.date }, catalog, { defaultOperator: opts.operator, now: opts.now });
+    const a = analyzed(sms, key, catalog, opts);
+    if (!a) continue;
 
     if (a.kind === 'activation' && (a.packageId || a.candidates.length)) {
       if (handled) continue;
@@ -61,10 +76,10 @@ export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, rec
       // Duas SMS da mesma ativação (ex.: confirmação + boas-vindas): fica a mais antiga (hora real da ativação).
       const dup = out.findIndex((d) => d.kind === 'activation' && d.packageId === a.packageId && Math.abs(d.activatedAt - at) <= MATCH_WINDOW);
       if (dup >= 0) {
-        if (at < out[dup]!.activatedAt) out[dup] = { key, sms, analysis: a, kind: 'activation', packageId: a.packageId, candidates: a.candidates, activatedAt: at, remainingGb: null, recordId: null };
+        if (at < out[dup]!.activatedAt) out[dup] = { key, sms, analysis: a, kind: 'activation', packageId: a.packageId, candidates: a.candidates, activatedAt: at, remainingGb: null, recordId: null, chargedMt: a.chargedMt };
         continue;
       }
-      out.push({ key, sms, analysis: a, kind: 'activation', packageId: a.packageId, candidates: a.candidates, activatedAt: at, remainingGb: null, recordId: null });
+      out.push({ key, sms, analysis: a, kind: 'activation', packageId: a.packageId, candidates: a.candidates, activatedAt: at, remainingGb: null, recordId: null, chargedMt: a.chargedMt });
     } else if (a.kind === 'balance' && a.remainingMb != null) {
       const op = a.operator ?? opts.operator;
       const active = live.filter((r) => r.status === 'active' && r.activatedAt <= sms.date && (r.expiresAt == null || r.expiresAt > sms.date));
@@ -78,7 +93,7 @@ export function buildDetections(inbox: InboxMessage[], catalog: CatalogLike, rec
       if (!target || balanceFor.has(target.id)) continue;
       balanceFor.add(target.id);
       if (handled) continue;
-      out.push({ key, sms, analysis: a, kind: 'balance', packageId: target.packageId, candidates: [], activatedAt: sms.date, remainingGb: Math.round((a.remainingMb / 1024) * 1000) / 1000, recordId: target.id });
+      out.push({ key, sms, analysis: a, kind: 'balance', packageId: target.packageId, candidates: [], activatedAt: sms.date, remainingGb: Math.round((a.remainingMb / 1024) * 1000) / 1000, recordId: target.id, chargedMt: null });
     }
   }
   return out.slice(0, 10);
@@ -101,7 +116,7 @@ export const MAX_UNRECOGNIZED = 30;
  * ou saldo sem valor. Publicidade e mensagens financeiras ficam de fora. É a matéria-prima para melhorar o leitor
  * (exportação de diagnóstico) e para o pedido de ajuda à IA.
  */
-export function findUnrecognized(inbox: InboxMessage[], catalog: CatalogLike, detections: Detection[], opts: { handled: Set<string>; operator: OperatorId | null; now: number; maxAgeDays?: number }): Unrecognized[] {
+export function findUnrecognized(inbox: InboxMessage[], catalog: CatalogLike, detections: Detection[], opts: Opts): Unrecognized[] {
   const since = opts.now - (opts.maxAgeDays ?? 30) * 86_400_000;
   const seen = new Set(detections.map((d) => d.key));
   const out: Unrecognized[] = [];
@@ -110,8 +125,8 @@ export function findUnrecognized(inbox: InboxMessage[], catalog: CatalogLike, de
     if (sms.date < since) continue;
     const key = smsKey(sms);
     if (seen.has(key) || opts.handled.has(key)) continue;
-    if (!looksLikeOperatorSms(sms, catalog.operators)) continue;
-    const a = analyzeSms({ body: sms.body, sender: sms.sender, date: sms.date }, catalog, { defaultOperator: opts.operator, now: opts.now });
+    const a = analyzed(sms, key, catalog, opts);
+    if (!a) continue;
     if (a.reasons.includes('publicidade') || a.reasons.includes('mensagem financeira')) continue;
     let reason: Unrecognized['reason'] | null = null;
     if (a.kind === 'other' && /\d\s?(gb|mb|kb)\b/.test(norm(sms.body))) reason = 'sem_tipo';

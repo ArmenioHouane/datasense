@@ -4,9 +4,7 @@ import { BottomSheet, Button, LoadingBlock, Text, TextField } from '@/components
 import { useTheme } from '@/theme/ThemeProvider';
 import { directUssdChooser } from '@/assistant/direct';
 import { ussdSessionEnd, ussdSessionReply, ussdSessionStart, type UssdScreen } from '@/native/device';
-import { parseUssdBalance, type UssdBalance } from '@/native/ussd';
 import { runUssdGoal, type UssdGoal, type UssdRunResult, type UssdTrail } from '@/native/ussdFlow';
-import { fmt } from '@/domain/format';
 import type { OperatorId } from '@/api/types';
 
 type Props = {
@@ -16,8 +14,6 @@ type Props = {
   /** Código inicial; por omissão, o menu principal da operadora. */
   code?: string;
   onClose: () => void;
-  /** Saldo lido (o utilizador confirma antes de guardar). */
-  onBalance?: (b: UssdBalance, raw: string) => void;
   /** A operadora confirmou a ativação do pacote. */
   onActivated?: () => void;
 };
@@ -26,10 +22,10 @@ const io = { start: (code: string) => ussdSessionStart(code), reply: (text: stri
 
 /**
  * USSD completo dentro do DataSense: a app marca o código, navega os menus da operadora sozinha e mostra o resultado
- * (saldo ou pacote ativado) sem o utilizador sair daqui. Para compras, mostra o texto da operadora e só confirma
+ * (pacote ativado) sem o utilizador sair daqui. Só serve para ativar pacotes; não consulta saldo. Para compras, mostra o texto da operadora e só confirma
  * quando o utilizador toca em «Confirmar compra». Se não souber continuar, deixa responder à mão.
  */
-export function UssdAutoSheet({ visible, operator, goal, code, onClose, onBalance, onActivated }: Props) {
+export function UssdAutoSheet({ visible, operator, goal, code, onClose, onActivated }: Props) {
   const { colors } = useTheme();
   const [trail, setTrail] = useState<UssdTrail[]>([]);
   const [result, setResult] = useState<UssdRunResult | null>(null);
@@ -56,12 +52,10 @@ export function UssdAutoSheet({ visible, operator, goal, code, onClose, onBalanc
       chooser: directUssdChooser,
       signal: ac.signal,
       onStep: (t) => !ac.signal.aborted && setTrail((p) => [...p, t]),
-      confirm: goal.kind === 'activate'
-        ? (text) => new Promise<boolean>((resolve) => {
-            confirmRef.current = resolve;
-            setConfirmText(text);
-          })
-        : undefined,
+      confirm: (text) => new Promise<boolean>((resolve) => {
+        confirmRef.current = resolve;
+        setConfirmText(text);
+      }),
     }).then((r) => {
       if (!ac.signal.aborted) setResult(r);
     });
@@ -98,9 +92,8 @@ export function UssdAutoSheet({ visible, operator, goal, code, onClose, onBalanc
   const running = !result && !confirmText;
   const shown = manual ?? result?.screen ?? null;
   const stuck = result?.status === 'stuck';
-  const balance = result?.balance ?? (manual ? parseUssdBalance(manual.text) : null);
-  const activated = goal.kind === 'activate' && result?.status === 'done' && result.outcome === 'success';
-  const title = goal.kind === 'balance' ? 'Saldo de dados por USSD' : `Ativar ${goal.pkg.name}`;
+  const activated = result?.status === 'done' && result.outcome === 'success';
+  const title = `Ativar ${goal.pkg.name}`;
   const lastLine = trail.length ? trail[trail.length - 1]!.why : '';
 
   return (
@@ -128,7 +121,7 @@ export function UssdAutoSheet({ visible, operator, goal, code, onClose, onBalanc
 
       {result?.error && shown ? <Text variant="bodySmall" color="error" style={{ marginTop: 8 }}>{result.error}</Text> : null}
       {activated ? <Text variant="bodyMedium" style={{ marginTop: 10 }}>A operadora confirmou a ativação.</Text> : null}
-      {goal.kind === 'activate' && result?.status === 'done' && result.outcome === 'failed' ? <Text variant="bodyMedium" color="error" style={{ marginTop: 10 }}>A operadora não ativou o pacote. Vê a mensagem acima.</Text> : null}
+      {result?.status === 'done' && result.outcome === 'failed' ? <Text variant="bodyMedium" color="error" style={{ marginTop: 10 }}>A operadora não ativou o pacote. Vê a mensagem acima.</Text> : null}
       {stuck ? <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginTop: 10 }}>Não reconheci este menu. Continua tu: escreve o número da opção.</Text> : null}
 
       {(stuck || manual?.hasInput) && shown?.hasInput ? (
@@ -140,7 +133,6 @@ export function UssdAutoSheet({ visible, operator, goal, code, onClose, onBalanc
         </View>
       ) : null}
 
-      {balance && onBalance ? <Button testID="ussd-save" label={`Guardar saldo: ${fmt(balance.gb, 2)} GB`} icon="check" fullWidth style={{ marginTop: 12 }} onPress={() => onBalance(balance, shown?.text ?? '')} /> : null}
       {activated && onActivated ? <Button testID="ussd-activated" label="Continuar" icon="check" fullWidth style={{ marginTop: 12 }} onPress={onActivated} /> : null}
 
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>

@@ -43,7 +43,8 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
       val stored = p.getLong(K_SCANNED, 0L)
       val since = if (stored > 0) maxOf(stored, now - MAX_LOOKBACK) else now - DAY
       val senders = readSenders(p)
-      val count = SmsInbox(ctx).read(since, 300).count { isCandidate(it, senders) }
+      // SmsInbox já só devolve remetentes de operadora; isCandidate volta a verificar (defesa em profundidade).
+      val count = SmsInbox(ctx).read(since, 300, senders).count { isCandidate(it, senders) }
       // A próxima verificação só olha para o que chegar a seguir.
       p.edit().putLong(K_SCANNED, now).apply()
 
@@ -100,7 +101,6 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
     private const val DAY = 24 * 3_600_000L
     private const val MAX_LOOKBACK = 3 * DAY
 
-    private val PHONE = Regex("^(258)?8[2-7]\\d{7}$")
     private val VOLUME = Regex("\\d[\\d.,]*\\s?(gb|mb|kb|gigas?|megas?)\\b")
     private val TOPIC = Regex("\\b(pacote|dados|internet|netgiro|wftti|bundle|saldo|oferta)\\b")
     private val STRONG = Regex("\\b(ativad[oa]s?|ativaste|ativou|foi ativ|subscri|compraste|comprou|renovad[oa]|renovaste|sucesso|parabens|recebeste)")
@@ -128,11 +128,12 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
 
     /** Versão leve de `looksLikeOperatorSms` + palavras de ativação/saldo (a app faz a análise a sério ao abrir). */
     internal fun isCandidate(m: Map<String, Any?>, senders: List<String>): Boolean {
-      val sender = norm(m["sender"] as? String ?: "").replace(Regex("[^a-z0-9]"), "")
-      if (PHONE.matches(sender)) return false // número de telemóvel normal = pessoa
+      // Só remetentes de operadora (nome ou código curto); números de telemóvel normais = pessoas, nunca.
+      val address = m["sender"] as? String
+      if (!OperatorSenders.isOperatorShaped(address)) return false
       val body = norm(m["body"] as? String ?: "")
       if (body.isEmpty() || !VOLUME.containsMatchIn(body)) return false
-      val fromOperator = senders.any { s -> if (s.all { it.isDigit() }) sender == s else sender.contains(s) }
+      val fromOperator = OperatorSenders.isKnown(address, OperatorSenders.known(senders))
       if (!fromOperator && !TOPIC.containsMatchIn(body)) return false
       if (MONEY.containsMatchIn(body)) return false
       val strong = STRONG.containsMatchIn(body)
@@ -165,6 +166,11 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
         .build()
       WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
     }
+
+    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(K_ENABLED, false)
+
+    /** Repõe o agendamento com os remetentes já guardados (arranque do telemóvel). */
+    fun reschedule(context: Context) = schedule(context, readSenders(prefs(context)))
 
     fun cancel(context: Context) {
       prefs(context).edit().putBoolean(K_ENABLED, false).apply()

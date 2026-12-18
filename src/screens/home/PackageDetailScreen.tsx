@@ -6,8 +6,7 @@ import { BarChart, BottomSheet, Button, Card, Dialog, EmptyState, ErrorState, Ic
 import type { Reconciliation } from '@/api/types';
 import { ago, dateTime, fmt, parseVolumeInput, relativeDay, volumeLabel } from '@/domain/format';
 import { useGb } from '@/hooks';
-import { dialUssd, checkBalanceByUssd, HAS_NATIVE, openAccessibilitySettings, ussdServiceEnabled } from '@/native/device';
-import { UssdAutoSheet } from './UssdAutoSheet';
+import { dialUssd } from '@/native/device';
 import { parseUssdBalance } from '@/native/ussd';
 import { api } from '@/rn/api';
 import { useAction, useResource } from '@/rn/resource';
@@ -18,7 +17,6 @@ import { snackbar } from '@/store/snackbar';
 import { celebrate } from '@/store/success';
 import type { RootScreenProps } from '@/navigation/types';
 
-const BALANCE_GOAL = { kind: 'balance' } as const;
 const SOURCE_LABEL = { ussd: 'USSD', sms: 'SMS da operadora', manual: 'introduzido por ti' } as const;
 
 export function PackageDetailScreen({ route, navigation }: RootScreenProps<'PackageDetail'>) {
@@ -34,8 +32,6 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
   const draft = useRegisterDraft();
   const [tab, setTab] = useState<0 | 1 | 2>(route.params.tab ?? 1);
   const [calc, setCalc] = useState(false);
-  const [ussd, setUssd] = useState(false);
-  const [session, setSession] = useState(false);
   const [manual, setManual] = useState<{ open: boolean; value: string; raw?: string }>({ open: false, value: '' });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rec = useResource<Reconciliation>(() => api.records.reconciliation(id), [id, version]);
@@ -53,17 +49,6 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
     if (b) return void save.run(b.gb, 'sms');
     setManual({ open: true, value: '', raw: text ? 'Não encontrámos o saldo no texto copiado. Escreve-o abaixo.' : 'A área de transferência está vazia. Copia a SMS de saldo ou escreve o valor.' });
   }, [save]);
-
-  const runUssd = async () => {
-    setUssd(false);
-    if (!p) return;
-    // Com o serviço de acessibilidade ligado, o USSD corre dentro da app (sem abrir o marcador).
-    if (ussdServiceEnabled()) return void setSession(true);
-    const r = await checkBalanceByUssd(p.operator, null);
-    if (r.kind === 'parsed') return void save.run(r.balance.gb, 'ussd');
-    if (r.kind === 'error') return snackbar(r.message);
-    setManual({ open: true, value: '', raw: r.kind === 'text' ? `Resposta: “${r.raw.slice(0, 120)}”` : 'Marca o código, copia a resposta da operadora e cola aqui — ou escreve o saldo em GB.' });
-  };
 
   if (!record) return <Scaffold back title="Pacote" fixedTitle><EmptyState icon="package" title="Registo não encontrado" body="Pode ter sido apagado noutro dispositivo." action="Voltar" onAction={() => navigation.goBack()} /></Scaffold>;
   if (!p) return <Scaffold back title="Pacote" fixedTitle><LoadingBlock /></Scaffold>;
@@ -116,7 +101,7 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
                   ) : (
                     <>
                       <Text variant="titleMedium" color="onTealContainer">{reading ? 'Sem medições do telemóvel' : 'Falta o saldo da operadora'}</Text>
-                      <Text variant="bodySmall" color="onTealContainer">{reading ? 'A comparação aparece quando o telemóvel enviar o consumo.' : 'Consulta o saldo por USSD ou cola a SMS para conciliar.'}</Text>
+                      <Text variant="bodySmall" color="onTealContainer">{reading ? 'A comparação aparece quando o telemóvel enviar o consumo.' : 'Cola a SMS de saldo da operadora ou escreve o valor para conciliar.'}</Text>
                     </>
                   )}
                 </View>
@@ -128,7 +113,7 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
               {([
                 ['Preço pago', `${fmt(p.price, 2)} MZN`, 'onSurface'],
                 ['Por GB comprado', `${fmt(r.costPerBoughtGb, 2)} MZN`, 'onSurface'],
-                ['Por GB usado', r.costPerUsedGb ? `${fmt(r.costPerUsedGb, 2)} MZN` : '—', 'primary'],
+                ['Por GB usado', r.costPerUsedGb ? `${fmt(r.costPerUsedGb, 2)} MZN` : 'Sem consumo ainda', 'primary'],
                 [`Por usar (${gb(r.unusedGb)})`, `${fmt(r.unusedMzn, 2)} MZN`, 'error'],
               ] as const).map(([k, v, c]) => (
                 <ListItem key={k} minHeight={52} title={<Text variant="bodyLarge">{k}</Text>} trailing={<Text variant="titleMedium" color={c} tabular>{v}</Text>} />
@@ -160,8 +145,8 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
       {record.status === 'active' ? (
         <>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-            <Button testID="ussd" label="Saldo por USSD" icon="dialpad" variant="tonal" style={{ flex: 1, paddingHorizontal: 12 }} loading={save.busy} onPress={() => setUssd(true)} />
-            <Button testID="paste-balance" label="Colar SMS" icon="paste" variant="outlined" style={{ flex: 1, paddingHorizontal: 12 }} onPress={() => void fromClipboard()} />
+            <Button testID="paste-balance" label="Colar SMS" icon="paste" variant={!reading ? 'filled' : 'outlined'} style={{ flex: 1, paddingHorizontal: 12 }} onPress={() => void fromClipboard()} />
+            <Button testID="manual-balance" label="Escrever saldo" icon="edit2" variant="tonal" style={{ flex: 1, paddingHorizontal: 12 }} loading={save.busy} onPress={() => setManual({ open: true, value: '' })} />
           </View>
           <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginHorizontal: 8, marginTop: 10 }}>O saldo da operadora é o valor de referência: corrige o consumo e o custo real.</Text>
         </>
@@ -179,9 +164,6 @@ export function PackageDetailScreen({ route, navigation }: RootScreenProps<'Pack
         <Text variant="bodyMedium" color="onSurfaceVariant" style={{ marginVertical: 12 }}>Cálculos determinísticos, feitos no servidor a partir do catálogo, do saldo lido e das medições.</Text>
         <Button testID="calc-ok" label="Entendi" fullWidth onPress={() => setCalc(false)} />
       </BottomSheet>
-
-      <Dialog visible={ussd} onClose={() => setUssd(false)} icon="dialpad" title={`Consultar saldo ${op?.ussd ?? ''}?`} body="O telemóvel marca o código da operadora. A resposta atualiza a conciliação." actions={[{ label: 'Cancelar', onPress: () => setUssd(false) }, ...(HAS_NATIVE && !ussdServiceEnabled() ? [{ label: 'Ativar na app', testID: 'ussd-enable', onPress: () => { setUssd(false); openAccessibilitySettings(); } }] : []), { label: 'Marcar', testID: 'ussd-ok', onPress: () => void runUssd() }]} />
-      <UssdAutoSheet visible={session} operator={p.operator} goal={BALANCE_GOAL} onClose={() => setSession(false)} onBalance={(b) => { setSession(false); void save.run(b.gb, 'ussd'); }} />
 
       <Dialog
         visible={manual.open}

@@ -60,6 +60,8 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
   r.add('POST', '/v1/usage', (c) => {
     const v = new V(c.body);
     const items = v.arr('buckets', 5000);
+    // Identificador estável da instalação (várias instalações na mesma conta somam-se em vez de se sobrescreverem).
+    const deviceId = v.str('deviceId', { optional: true, max: 64, pattern: /^[A-Za-z0-9-]{1,64}$/, msg: 'deviceId inválido' }) ?? '';
     v.done();
     const now = cfg.now();
     const clean: [number, string, string, Net, number, number, number][] = [];
@@ -83,10 +85,10 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
     });
     // Idempotente: reenviar a mesma hora substitui o valor (o Android devolve totais por hora); usage_daily é recalculado.
     const rowsIn: UsageItem[] = clean.map(([hour, pkg, label, net, sim, fg, bg]) => ({ hour, pkg, label, net, sim, fg, bg }));
-    recordUsage(db, c.userId!, tzOf(db, c.userId!), now, rowsIn);
+    const changed = recordUsage(db, c.userId!, tzOf(db, c.userId!), now, rowsIn, deviceId);
     maybePurgeOldUsage(db, now, (uid) => void loadRows(db, cfg, uid));
     const last = db.prepare("SELECT MAX(hour) AS h FROM usage_hourly WHERE user_id = ? AND net = 'mobile'").get(c.userId!) as { h: number | null };
-    return { body: { accepted: clean.length, lastHour: last.h } };
+    return { body: { accepted: clean.length, lastHour: last.h, changed } };
   });
 
   r.add('GET', '/v1/usage/apps', (c) => {

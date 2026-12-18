@@ -41,7 +41,18 @@ export function AccountScreen({ navigation }: RootScreenProps<'Account'>) {
   const [edit, setEdit] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [themeBusy, setThemeBusy] = useState(false);
   const pending = useDataStore((s) => s.pendingOps.length);
+
+  const changeTheme = async (t: Settings['theme']) => {
+    if (themeBusy || t === theme) return;
+    setThemeBusy(true);
+    try {
+      if (await updateSettings({ theme: t })) snackbar(`Tema: ${THEMES.find((x) => x.key === t)!.label.toLowerCase()}`);
+    } finally {
+      setThemeBusy(false);
+    }
+  };
 
   const go = (to: (typeof LINKS)[number]['to']) => {
     if (to === 'Packages') navigation.popTo('Main', { screen: 'Packages' });
@@ -49,8 +60,8 @@ export function AccountScreen({ navigation }: RootScreenProps<'Account'>) {
   };
 
   return (
-    <View style={StyleSheet.absoluteFill}>
-      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={() => navigation.goBack()} accessibilityLabel="Fechar" />
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}>
+      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: 0.35 }]} onPress={() => navigation.goBack()} accessibilityLabel="Fechar" />
       <View style={{ position: 'absolute', left: 8, right: 8, top: insets.top + 8, bottom: insets.bottom + 16, backgroundColor: colors.surfaceContainerLow, borderRadius: 28, overflow: 'hidden' }}>
         <ScrollView contentContainerStyle={{ padding: 8, paddingBottom: 20 }}>
           <View style={{ height: 56, flexDirection: 'row', alignItems: 'center' }}>
@@ -94,7 +105,7 @@ export function AccountScreen({ navigation }: RootScreenProps<'Account'>) {
               <Text variant="titleMedium" style={{ flex: 1 }}>Tema</Text>
               <Text variant="bodySmall" color="onSurfaceVariant">{THEMES.find((t) => t.key === theme)!.label}</Text>
             </View>
-            <ConnectedButtonGroup style={{ marginBottom: 0 }} value={theme} onChange={async (t) => (await updateSettings({ theme: t })) && snackbar(`Tema: ${THEMES.find((x) => x.key === t)!.label.toLowerCase()}`)} options={THEMES.map((t) => ({ key: t.key, label: t.label, icon: t.icon, testID: `theme-${t.key}` }))} />
+            <ConnectedButtonGroup style={{ marginBottom: 0 }} value={theme} onChange={(t) => void changeTheme(t)} options={THEMES.map((t) => ({ key: t.key, label: t.label, icon: t.icon, testID: `theme-${t.key}` }))} />
           </View>
           <View style={{ marginTop: 6 }}>
             {LINKS.map((l) => (

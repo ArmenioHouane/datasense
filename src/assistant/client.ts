@@ -1,10 +1,11 @@
-import { executeTool, MAX_RESULT_CHARS, parseProposal, parseSuggestedScreen, TOOL_LABELS, type ToolEnv } from './tools';
+import { executeTool, MAX_RESULT_CHARS, parseProposal, parseSettingsProposal, parseSuggestedScreen, TOOL_LABELS, type SettingsProposal, type ToolEnv } from './tools';
 import type { AssistantCallbacks, AssistantContext, AssistantMessage, AssistantRequest, AssistantResponse, AssistantUsage, Block } from './types';
 
-export const MAX_TURNS = 5;
+export const MAX_TURNS = 8;
 /** Teto total generoso (até 5 voltas; alguns modelos respondem de uma vez em ~30 s). A inatividade do stream é tratada em streamAssistant. */
 export const DEFAULT_TIMEOUT_MS = 150_000;
-export const MAX_SCREENS = 2;
+export const MAX_SCREENS = 3;
+export const MAX_SETTINGS_PROPOSALS = 2;
 
 export type FallbackReason = 'disabled' | 'network' | 'server' | 'timeout' | 'turns' | 'invalid';
 export type AssistantResult =
@@ -19,6 +20,8 @@ export type AssistantResult =
       model?: string;
       /** Ecrãs sugeridos por open_screen (sem repetidos, máx. 2). */
       screens: { screen: string; reason?: string }[];
+      /** Propostas de alertas/silêncio (propose_alert / propose_quiet_hours), máx. 2; a UI pede confirmação. */
+      settingsProposals: SettingsProposal[];
     }
   | { kind: 'fallback'; reason: FallbackReason }
   | { kind: 'limit'; message: string }
@@ -72,6 +75,7 @@ export async function runAssistant(o: RunOptions): Promise<AssistantResult> {
   const messages: AssistantMessage[] = [...(o.history ?? []), { role: 'user', content: o.question }];
   let proposal: { packageId: string; activatedAt: number | null } | null = null;
   const screens: { screen: string; reason?: string }[] = [];
+  const settingsProposals: SettingsProposal[] = [];
   let model: string | undefined;
   let partial = '';
   let usedTurns = 0;
@@ -93,23 +97,35 @@ export async function runAssistant(o: RunOptions): Promise<AssistantResult> {
       if (res && res.type === 'final') {
         const text = (typeof res.text === 'string' && res.text.trim() ? res.text : partial).trim();
         if (!text) return { kind: 'fallback', reason: 'invalid' };
-        return { kind: 'final', text, usage: res.usage ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, proposal, turns: turn, model, screens };
+        return { kind: 'final', text, usage: res.usage ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, proposal, turns: turn, model, screens, settingsProposals };
       }
       partial = '';
       if (!res || res.type !== 'tool_use' || !Array.isArray(res.calls) || res.calls.length === 0 || !Array.isArray(res.assistantContent)) return { kind: 'fallback', reason: 'invalid' };
+      // As tools de uma ronda correm em paralelo; a ordem dos resultados é a das chamadas.
+      const calls = res.calls;
+      const contents = await Promise.all(
+        calls.map(async (c) => {
+          if (ctrl.signal.aborted) return null;
+          o.onTool?.(c.name, TOOL_LABELS[c.name] ?? c.name);
+          const content = await executeTool(c.name, c.input, o.tools);
+          return content.length > MAX_RESULT_CHARS ? JSON.stringify({ error: 'RESULT_TOO_LARGE' }) : content;
+        }),
+      );
+      if (ctrl.signal.aborted) break;
       const results: Block[] = [];
-      for (const c of res.calls) {
-        if (ctrl.signal.aborted) break;
-        o.onTool?.(c.name, TOOL_LABELS[c.name] ?? c.name);
-        let content = await executeTool(c.name, c.input, o.tools);
-        if (content.length > MAX_RESULT_CHARS) content = JSON.stringify({ error: 'RESULT_TOO_LARGE' });
+      calls.forEach((c, i) => {
+        const content = contents[i] ?? JSON.stringify({ error: 'CANCELLED' });
         if (c.name === 'propose_register_package' && !proposal) proposal = parseProposal(content);
+        if ((c.name === 'propose_alert' || c.name === 'propose_quiet_hours') && settingsProposals.length < MAX_SETTINGS_PROPOSALS) {
+          const sp = parseSettingsProposal(content);
+          if (sp && !settingsProposals.some((x) => JSON.stringify(x) === JSON.stringify(sp))) settingsProposals.push(sp);
+        }
         if (c.name === 'open_screen' && screens.length < MAX_SCREENS) {
           const sc = parseSuggestedScreen(content);
           if (sc && !screens.some((x) => x.screen === sc.screen)) screens.push(sc);
         }
         results.push({ type: 'tool_result', tool_use_id: c.id, content });
-      }
+      });
       if (ctrl.signal.aborted) break;
       messages.push({ role: 'assistant', content: res.assistantContent }, { role: 'user', content: results });
     }
@@ -121,7 +137,7 @@ export async function runAssistant(o: RunOptions): Promise<AssistantResult> {
     // Já havia texto parcial (stream cortado / erro a meio): não o deitar fora.
     const text = partial.trim();
     if (text && code !== 'ASSISTANT_DISABLED' && code !== 'ASSISTANT_LIMIT') {
-      return { kind: 'final', text, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, proposal, turns: usedTurns, interrupted: true, model, screens };
+      return { kind: 'final', text, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, proposal, turns: usedTurns, interrupted: true, model, screens, settingsProposals };
     }
     if (timedOut) return { kind: 'fallback', reason: 'timeout' };
     if (code === 'ASSISTANT_DISABLED' || status === 503) return { kind: 'fallback', reason: 'disabled' };

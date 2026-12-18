@@ -41,7 +41,7 @@ export const MODEL_CAPS: Record<string, { stream: boolean }> = {
 export const modelStreams = (model: string): boolean => MODEL_CAPS[model]?.stream ?? true;
 
 export type LlmTimeouts = { streamFirstMs: number; plainFirstMs: number; idleMs: number };
-const DEFAULT_TIMEOUTS: LlmTimeouts = { streamFirstMs: 25_000, plainFirstMs: 70_000, idleMs: 20_000 };
+const DEFAULT_TIMEOUTS: LlmTimeouts = { streamFirstMs: 15_000, plainFirstMs: 45_000, idleMs: 12_000 };
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
 

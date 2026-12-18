@@ -33,9 +33,9 @@ class DataSenseNativeModule : Module() {
     }
 
     /** Consumo móvel por app e por hora, no formato de POST /v1/usage. */
-    AsyncFunction("getHourlyByApp") { from: Double, to: Double ->
+    AsyncFunction("getHourlyByApp") { from: Double, to: Double, mobileOnly: Boolean? ->
       requireUsageAccess()
-      HourlyByApp(context).query(from.toLong(), to.toLong())
+      HourlyByApp(context).query(from.toLong(), to.toLong(), mobileOnly = mobileOnly == true)
     }
 
     /** Totais do aparelho (SIM e Wi‑Fi) no período, como nas Definições do Android. */
@@ -92,6 +92,33 @@ class DataSenseNativeModule : Module() {
       UsageSnapshotWorker.openBatterySettings(context)
     }
 
+    /** true se a app está isenta da otimização de bateria (Doze). */
+    Function("isIgnoringBatteryOptimizations") {
+      OemSettings.isIgnoringBatteryOptimizations(context)
+    }
+
+    /** Fabricante, família (xiaomi, transsion, huawei, oppo, vivo, samsung, other) e se há ecrã de arranque automático conhecido. */
+    Function("getOemInfo") {
+      OemSettings.info()
+    }
+
+    /** Abre o ecrã de arranque automático do fabricante; "oem", "generic" (lista geral de bateria) ou "none". */
+    Function("openAutoStartSettings") {
+      OemSettings.openAutoStart(context)
+    }
+
+    /**
+     * Aviso de «saldo baixo» avaliado pelo trabalho em segundo plano, sem a app aberta e sem token de sessão:
+     * `remainingBytes` = dados livres às `baselineAt`; o consumo móvel desde então é medido no aparelho.
+     */
+    Function("setLowBalanceWatch") { remainingBytes: Double, totalBytes: Double, thresholdPct: Double, baselineAt: Double, expiresAt: Double? ->
+      UsageSnapshotWorker.setLowBalanceWatch(context, remainingBytes, totalBytes, thresholdPct, baselineAt.toLong(), expiresAt?.toLong())
+    }
+
+    Function("clearLowBalanceWatch") {
+      UsageSnapshotWorker.clearLowBalanceWatch(context)
+    }
+
     /** Guarda um ficheiro (base64) em Transferências; devolve o URI. */
     AsyncFunction("saveFile") { name: String, mime: String, base64: String ->
       try {
@@ -119,9 +146,10 @@ class DataSenseNativeModule : Module() {
       AppInfo(context).query(packages)
     }
 
-    AsyncFunction("readSms") { since: Double, limit: Int ->
+    /** Só SMS de remetentes de operadora (filtro nativo; ver SmsInbox). `senders` = remetentes conhecidos do catálogo. */
+    AsyncFunction("readSms") { since: Double, limit: Int, senders: List<String>? ->
       try {
-        SmsInbox(context).read(since.toLong(), limit)
+        SmsInbox(context).read(since.toLong(), limit, senders ?: emptyList())
       } catch (e: SecurityException) {
         throw CodedException("ERR_PERMISSION", e.message, e)
       }
@@ -135,24 +163,7 @@ class DataSenseNativeModule : Module() {
       }
     }
 
-    AsyncFunction("sendUssd") { code: String, subscriptionId: Int?, promise: Promise ->
-      try {
-        Telephony(context).sendUssd(
-          code,
-          subscriptionId,
-          onResult = { text -> promise.resolve(text) },
-          onError = { failure -> promise.reject("ERR_USSD", "A operadora não respondeu (código $failure)", null) },
-        )
-      } catch (e: SecurityException) {
-        promise.reject("ERR_PERMISSION", e.message, e)
-      } catch (e: UnsupportedOperationException) {
-        promise.reject("ERR_USSD_UNSUPPORTED", e.message, e)
-      } catch (e: Exception) {
-        promise.reject("ERR_USSD", e.message, e)
-      }
-    }
-
-    /** USSD dentro da app (serviço de acessibilidade): estado, ativação e sessão com respostas. */
+    /** USSD dentro da app (serviço de acessibilidade, só para ativar pacotes): estado, ativação e sessão com respostas. */
     Function("isUssdServiceEnabled") {
       UssdBridge.isEnabled(context)
     }

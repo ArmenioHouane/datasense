@@ -49,7 +49,10 @@ export function hourlyRows(db: DB, userId: string, from: number, to: number, net
   const args: (string | number)[] = [userId, from, to];
   if (net !== 'all') (where.push('net = ?'), args.push(net));
   if (sim !== undefined) (where.push('sim = ?'), args.push(sim));
-  return db.prepare(`SELECT hour, package_name, label, fg_bytes, bg_bytes FROM usage_hourly WHERE ${where.join(' AND ')}`).all(...args) as UsageRow[];
+  // Soma sobre dispositivos (device_id): a mesma conta pode medir em vários telemóveis.
+  return db
+    .prepare(`SELECT hour, package_name, MAX(label) AS label, SUM(fg_bytes) AS fg_bytes, SUM(bg_bytes) AS bg_bytes FROM usage_hourly WHERE ${where.join(' AND ')} GROUP BY hour, package_name, net`)
+    .all(...args) as UsageRow[];
 }
 
 /**
@@ -118,22 +121,22 @@ export function ensureDaily(db: DB, userId: string, tz: string): void {
     if (min.h != null) {
       // Dias anteriores às horas guardadas (já expiradas) ficam como estão.
       db.prepare('DELETE FROM usage_daily WHERE user_id = ? AND day >= ?').run(userId, localDay(min.h, tz));
-      const acc = new Map<string, { day: string; pkg: string; net: string; label: string; fg: number; bg: number }>();
+      const acc = new Map<string, { day: string; pkg: string; net: string; device: string; label: string; fg: number; bg: number }>();
       const days = new Map<number, string>();
-      const rows = db.prepare('SELECT hour, package_name, net, label, fg_bytes, bg_bytes FROM usage_hourly WHERE user_id = ? ORDER BY hour').iterate(userId) as Iterable<{ hour: number; package_name: string; net: string; label: string; fg_bytes: number; bg_bytes: number }>;
+      const rows = db.prepare('SELECT hour, package_name, net, device_id, label, fg_bytes, bg_bytes FROM usage_hourly WHERE user_id = ? ORDER BY hour').iterate(userId) as Iterable<{ hour: number; package_name: string; net: string; device_id: string; label: string; fg_bytes: number; bg_bytes: number }>;
       for (const r of rows) {
         let day = days.get(r.hour);
         if (day === undefined) {
           day = localDay(r.hour, tz);
           days.set(r.hour, day);
         }
-        const k = `${day}|${r.package_name}|${r.net}`;
+        const k = `${day}|${r.package_name}|${r.net}|${r.device_id}`;
         const a = acc.get(k);
         if (a) (a.fg += r.fg_bytes, a.bg += r.bg_bytes, (a.label = r.label));
-        else acc.set(k, { day, pkg: r.package_name, net: r.net, label: r.label, fg: r.fg_bytes, bg: r.bg_bytes });
+        else acc.set(k, { day, pkg: r.package_name, net: r.net, device: r.device_id, label: r.label, fg: r.fg_bytes, bg: r.bg_bytes });
       }
-      const ins = db.prepare('INSERT OR REPLACE INTO usage_daily (user_id, day, package_name, net, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?)');
-      for (const a of acc.values()) ins.run(userId, a.day, a.pkg, a.net, a.label, a.fg, a.bg);
+      const ins = db.prepare('INSERT OR REPLACE INTO usage_daily (user_id, day, package_name, net, device_id, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?,?)');
+      for (const a of acc.values()) ins.run(userId, a.day, a.pkg, a.net, a.device, a.label, a.fg, a.bg);
     }
     db.prepare('INSERT INTO usage_daily_meta (user_id, tz) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET tz = excluded.tz').run(userId, tz);
   });
@@ -141,20 +144,30 @@ export function ensureDaily(db: DB, userId: string, tz: string): void {
 
 export type UsageItem = { hour: number; pkg: string; label: string; net: Net; sim: number; fg: number; bg: number };
 
+type HourVal = { fg_bytes: number; bg_bytes: number; sim: number };
+
 /**
  * Grava as horas e atualiza usage_daily. Idempotente: os dias dentro da retenção horária são recalculados
  * a partir de usage_hourly; dias (parcialmente) fora dela — onde as horas já podem ter sido apagadas — usam a diferença
  * face ao valor horário anterior. Chamar fora de uma transação (abre a sua).
+ *
+ * `deviceId`: cada telemóvel da conta grava as suas próprias linhas (a chave inclui o dispositivo) e as leituras somam-nos.
+ * Linhas antigas (sem dispositivo, device_id '') que coincidam com uma hora enviada por um dispositivo identificado são
+ * adotadas por ele (apagadas), para a atualização da app não contar essas horas duas vezes.
+ * Devolve `true` se alguma hora é nova ou mudou de valor (o cliente só recarrega os ecrãs nesse caso).
  */
-export function recordUsage(db: DB, userId: string, tz: string, now: number, items: UsageItem[]): void {
+export function recordUsage(db: DB, userId: string, tz: string, now: number, items: UsageItem[], deviceId = ''): boolean {
   ensureDaily(db, userId, tz);
-  tx(db, () => {
-    const getOld = db.prepare('SELECT fg_bytes, bg_bytes FROM usage_hourly WHERE user_id = ? AND hour = ? AND package_name = ? AND net = ?');
+  return tx(db, () => {
+    let changed = false;
+    const getOld = db.prepare('SELECT fg_bytes, bg_bytes, sim FROM usage_hourly WHERE user_id = ? AND hour = ? AND package_name = ? AND net = ? AND device_id = ?');
     const putHour = db.prepare(
-      'INSERT INTO usage_hourly (user_id, hour, package_name, label, net, sim, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id, hour, package_name, net) DO UPDATE SET label = excluded.label, sim = excluded.sim, fg_bytes = excluded.fg_bytes, bg_bytes = excluded.bg_bytes',
+      'INSERT INTO usage_hourly (user_id, hour, package_name, label, net, device_id, sim, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id, hour, package_name, net, device_id) DO UPDATE SET label = excluded.label, sim = excluded.sim, fg_bytes = excluded.fg_bytes, bg_bytes = excluded.bg_bytes',
     );
+    const delLegacy = db.prepare("DELETE FROM usage_hourly WHERE user_id = ? AND hour = ? AND package_name = ? AND net = ? AND device_id = ''");
+    const subLegacyDay = db.prepare("UPDATE usage_daily SET fg_bytes = MAX(0, fg_bytes - ?), bg_bytes = MAX(0, bg_bytes - ?) WHERE user_id = ? AND day = ? AND package_name = ? AND net = ? AND device_id = ''");
     const addDay = db.prepare(
-      'INSERT INTO usage_daily (user_id, day, package_name, net, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id, day, package_name, net) DO UPDATE SET label = excluded.label, fg_bytes = MAX(0, fg_bytes + ?), bg_bytes = MAX(0, bg_bytes + ?)',
+      'INSERT INTO usage_daily (user_id, day, package_name, net, device_id, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id, day, package_name, net, device_id) DO UPDATE SET label = excluded.label, fg_bytes = MAX(0, fg_bytes + ?), bg_bytes = MAX(0, bg_bytes + ?)',
     );
     const bounds = new Map<string, { start: number; end: number }>();
     const retainFrom = now - HOURLY_RETENTION;
@@ -163,23 +176,30 @@ export function recordUsage(db: DB, userId: string, tz: string, now: number, ite
       const day = localDay(it.hour, tz);
       let b = bounds.get(day);
       if (!b) bounds.set(day, (b = dayBounds(it.hour, tz)));
-      const old = getOld.get(userId, it.hour, it.pkg, it.net) as { fg_bytes: number; bg_bytes: number } | undefined;
-      putHour.run(userId, it.hour, it.pkg, it.label, it.net, it.sim, it.fg, it.bg);
+      const own = getOld.get(userId, it.hour, it.pkg, it.net, deviceId) as HourVal | undefined;
+      const legacy = deviceId ? (getOld.get(userId, it.hour, it.pkg, it.net, '') as HourVal | undefined) : undefined;
+      const prev = own ?? legacy;
+      if (!prev || prev.fg_bytes !== it.fg || prev.bg_bytes !== it.bg || prev.sim !== it.sim) changed = true;
+      putHour.run(userId, it.hour, it.pkg, it.label, it.net, deviceId, it.sim, it.fg, it.bg);
+      if (legacy) delLegacy.run(userId, it.hour, it.pkg, it.net);
       if (b.start >= retainFrom) redo.set(`${day}|${it.pkg}|${it.net}`, { day, start: b.start, end: b.end, pkg: it.pkg, net: it.net, label: it.label });
       else {
-        const dfg = it.fg - (old?.fg_bytes ?? 0);
-        const dbg = it.bg - (old?.bg_bytes ?? 0);
-        addDay.run(userId, day, it.pkg, it.net, it.label, Math.max(0, dfg), Math.max(0, dbg), dfg, dbg);
+        const dfg = it.fg - (own?.fg_bytes ?? 0);
+        const dbg = it.bg - (own?.bg_bytes ?? 0);
+        addDay.run(userId, day, it.pkg, it.net, deviceId, it.label, Math.max(0, dfg), Math.max(0, dbg), dfg, dbg);
+        if (legacy) subLegacyDay.run(legacy.fg_bytes, legacy.bg_bytes, userId, day, it.pkg, it.net);
       }
     }
-    const sum = db.prepare('SELECT COALESCE(SUM(fg_bytes), 0) AS fg, COALESCE(SUM(bg_bytes), 0) AS bg FROM usage_hourly WHERE user_id = ? AND package_name = ? AND net = ? AND hour >= ? AND hour < ?');
-    const setDay = db.prepare(
-      'INSERT INTO usage_daily (user_id, day, package_name, net, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id, day, package_name, net) DO UPDATE SET label = excluded.label, fg_bytes = excluded.fg_bytes, bg_bytes = excluded.bg_bytes',
+    // Dias dentro da retenção: refaz as linhas diárias (uma por dispositivo) a partir das horas.
+    const delDay = db.prepare('DELETE FROM usage_daily WHERE user_id = ? AND day = ? AND package_name = ? AND net = ?');
+    const fillDay = db.prepare(
+      'INSERT INTO usage_daily (user_id, day, package_name, net, device_id, label, fg_bytes, bg_bytes) SELECT user_id, ?, package_name, net, device_id, ?, SUM(fg_bytes), SUM(bg_bytes) FROM usage_hourly WHERE user_id = ? AND package_name = ? AND net = ? AND hour >= ? AND hour < ? GROUP BY device_id',
     );
     for (const r of redo.values()) {
-      const s = sum.get(userId, r.pkg, r.net, r.start, r.end) as { fg: number; bg: number };
-      setDay.run(userId, r.day, r.pkg, r.net, r.label, s.fg, s.bg);
+      delDay.run(userId, r.day, r.pkg, r.net);
+      fillDay.run(r.day, r.label, userId, r.pkg, r.net, r.start, r.end);
     }
+    return changed;
   });
 }
 

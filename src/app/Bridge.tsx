@@ -3,7 +3,7 @@ import { AppState, Linking } from 'react-native';
 import type { NavigationContainerRef } from '@react-navigation/native';
 import { useActiveRecord } from '@/hooks';
 import { useNetSpeedStore } from '@/store/netspeed';
-import { addSharedTextListener, cancelBackgroundSync, cancelSmsNightly, getInitialSharedText, HAS_NATIVE, hasUsageAccess, notificationsGranted, scheduleBackgroundSync } from '@/native/device';
+import { addSharedTextListener, cancelBackgroundSync, cancelSmsNightly, getInitialSharedText, HAS_NATIVE, hasUsageAccess, notificationsGranted, scheduleBackgroundSync, setLowBalanceWatch, clearLowBalanceWatch } from '@/native/device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { inQuietHours, planAlerts, shouldWarnLowBalance } from '@/native/alerts';
 import { formatGb } from '@/domain/format';
@@ -14,6 +14,12 @@ import { useDeviceStore } from '@/store/device';
 import { useSessionStore } from '@/store/session';
 import { useSmsStore } from '@/store/sms';
 import type { RootStackParamList } from '@/navigation/types';
+import { flushBackoff } from '@/sync/outbox';
+
+/** Voltar ao 1.º plano: a cadeia flush → refresh → SMS → consumo só corre se passou este tempo desde a última. */
+const FOREGROUND_MIN_MS = 60_000;
+/** O scan de SMS só repete passado este tempo. */
+const SMS_SCAN_MIN_MS = 10 * 60_000;
 
 /**
  * Liga a app ao servidor e ao sistema enquanto há sessão: carrega dados, envia a fila sem rede
@@ -37,25 +43,74 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
 
   useEffect(() => {
     if (status !== 'signedIn') return;
-    const d = useDataStore.getState();
+    let stopped = false;
+    let lastChain = 0;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    // flush → refresh → SMS → consumo. O scan de SMS só corre se o último foi há mais de 10 min.
+    const chain = async () => {
+      lastChain = Date.now();
+      const st = useDataStore.getState();
+      await st.flush();
+      await st.refresh();
+      const at = useSmsStore.getState().lastScanAt;
+      if (at == null || Date.now() - at > SMS_SCAN_MIN_MS) await useSmsStore.getState().scan();
+      await st.syncUsage();
+    };
+
+    // Retentativas com pendentes: 30 s → 1 → 5 → 15 min; volta a 30 s quando envia tudo ou a rede regressa.
+    const arm = () => {
+      if (stopped) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void (async () => {
+          const d = useDataStore.getState();
+          if (d.pendingOps.length) {
+            const left = await d.flush().catch(() => -1);
+            failures = left === 0 ? 0 : failures + 1;
+          } else failures = 0;
+          arm();
+        })();
+      }, flushBackoff(failures));
+    };
+    arm();
+
     // Depois de ter os registos do servidor: lê as SMS novas (pacotes e saldos por confirmar).
-    void d.hydrate().then(() => d.flush()).then(() => d.refresh()).then(() => useSmsStore.getState().scan()).then(() => d.syncUsage());
+    void useDataStore.getState().hydrate().then(chain).catch(() => undefined);
+
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
-      const st = useDataStore.getState();
-      void st.flush().then(() => st.refresh()).then(() => useSmsStore.getState().scan()).then(() => st.syncUsage());
-      void useSessionStore.getState().refreshProfile();
+      const d = useDataStore.getState();
+      // Voltar ao 1.º plano pode ser só um diálogo de permissões: a cadeia completa só corre se passou ≥ 60 s.
+      if (Date.now() - lastChain >= FOREGROUND_MIN_MS) {
+        failures = 0;
+        arm();
+        void chain().catch(() => undefined);
+        void useSessionStore.getState().refreshProfile();
+      } else if (d.pendingOps.length) {
+        // Sem a cadeia completa, mas há alterações por enviar: tenta já (pode ter voltado a rede).
+        failures = 0;
+        arm();
+        void d.flush();
+      }
     });
-    const t = setInterval(() => {
-      if (useDataStore.getState().pendingOps.length) void useDataStore.getState().flush();
-    }, 30_000);
+    // A rede voltou (um pedido passou depois de uma falha): recomeça o intervalo curto.
+    const unsub = useDataStore.subscribe((s, prev) => {
+      if (prev.offline && !s.offline) {
+        failures = 0;
+        arm();
+      }
+    });
     // O Android atualiza o consumo continuamente: com a app aberta, sincroniza de 2 em 2 minutos.
     const u = setInterval(() => {
       if (AppState.currentState === 'active') void useDataStore.getState().syncUsage();
     }, 120_000);
     return () => {
+      stopped = true;
       sub.remove();
-      clearInterval(t);
+      unsub();
+      if (timer) clearTimeout(timer);
       clearInterval(u);
     };
   }, [status]);
@@ -123,6 +178,13 @@ export function useAppBridge(nav: NavigationContainerRef<RootStackParamList>) {
       await showNow(`Saldo baixo: ${formatGb(freeGb)} livres`, `Restam menos de ${lowPct}% do teu ${pkgName}. Toca para ver como aproveitar.`, 'datasense://home', 'low-balance').catch(() => undefined);
     })();
   }, [status, activeId, freeGb, pkgGb, pkgName, lowPct, quietOn, quietStart, quietEnd]);
+
+  // Alimenta o worker nativo (15 min) com o último saldo conhecido: o aviso de saldo baixo dispara mesmo com a app fechada.
+  const activeExp = active?.expiresAt ?? null;
+  useEffect(() => {
+    if (status !== 'signedIn' || !activeId || freeGb == null || pkgGb == null || lowPct == null) { clearLowBalanceWatch(); return; }
+    setLowBalanceWatch({ remainingGb: freeGb, totalGb: pkgGb, thresholdPct: lowPct, at: Date.now(), expiresAt: activeExp });
+  }, [status, activeId, freeGb, pkgGb, lowPct, activeExp]);
 
   const plan = useMemo(() => (status === 'signedIn' && settings ? { active, pkg, settings } : null), [status, settings, active, pkg]);
   useEffect(() => {

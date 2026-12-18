@@ -53,7 +53,7 @@ export function backupRoutes(r: Router, db: DB, cfg: Config) {
       .filter((x) => live.has(x.record_id as string))
       .reverse();
     ensureDaily(db, userId, settings.timeZone);
-    let usage = (db.prepare('SELECT day, package_name, net, label, fg_bytes, bg_bytes FROM usage_daily WHERE user_id = ? ORDER BY day DESC, package_name LIMIT ?').all(userId, MAX_DAILY) as Row[]).reverse();
+    let usage = (db.prepare('SELECT day, package_name, net, MAX(label) AS label, SUM(fg_bytes) AS fg_bytes, SUM(bg_bytes) AS bg_bytes FROM usage_daily WHERE user_id = ? GROUP BY day, package_name, net ORDER BY day DESC, package_name LIMIT ?').all(userId, MAX_DAILY) as Row[]).reverse();
     const build = () => ({ version: 1, exportedAt: cfg.now(), app: 'datasense', records, readings, settings, usage_daily: usage });
     let json = JSON.stringify(build());
     // Mantém o ficheiro restaurável (cabe no limite do pedido): descarta os dias mais antigos.
@@ -160,9 +160,9 @@ export function backupRoutes(r: Router, db: DB, cfg: Config) {
         readIn += Number(insReading.run(id, userId, final.get(x.recordId)!, x.remaining, x.source, x.at).changes);
       }
       // Consumo diário: só dias que ainda não existem (não mexe em usage_daily_meta; o backfill normal só refaz o intervalo com horas).
-      const insDay = db.prepare('INSERT OR IGNORE INTO usage_daily (user_id, day, package_name, net, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?)');
+      const insDay = db.prepare('INSERT INTO usage_daily (user_id, day, package_name, net, device_id, label, fg_bytes, bg_bytes) SELECT ?,?,?,?,\'\',?,?,? WHERE NOT EXISTS (SELECT 1 FROM usage_daily WHERE user_id = ? AND day = ? AND package_name = ? AND net = ?)');
       let dayIn = 0;
-      for (const x of daily) dayIn += Number(insDay.run(userId, x.day, x.pkg, x.net, x.label, x.fg, x.bg).changes);
+      for (const x of daily) dayIn += Number(insDay.run(userId, x.day, x.pkg, x.net, x.label, x.fg, x.bg, userId, x.day, x.pkg, x.net).changes);
       // Definições: só se a conta ainda tiver as predefinidas (nunca substitui escolhas existentes).
       let settingsApplied = false;
       if (nextSettings) {

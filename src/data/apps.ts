@@ -13,11 +13,15 @@ export const KNOWN_APPS: Record<string, { brand: BrandName; bg: string; chart: s
   'org.telegram.messenger': { brand: 'telegram', bg: '#26A5E4', chart: '#26A5E4' },
 };
 
+/** Fundo do ícone genérico (a letra/ícone é branco, por isso cores escuras em ambos os temas). */
 const FALLBACK = ['#0B57D0', '#7A4FB5', '#006A60', '#8B5000', '#74777F'];
+/** Cores de gráfico em tema escuro: tons claros (as escuras desaparecem no fundo). */
+const FALLBACK_DARK = ['#ADC6FF', '#DCB8FF', '#80D5C8', '#FFB95C', '#C4C6D0'];
 
-export function appStyle(packageName: string, index: number): { brand: BrandName | null; bg: string; chart: string } {
+export function appStyle(packageName: string, index: number, dark = false): { brand: BrandName | null; bg: string; chart: string } {
   const k = KNOWN_APPS[packageName];
   if (k) return k;
-  const c = FALLBACK[index % FALLBACK.length]!;
-  return { brand: null, bg: c, chart: c };
+  const i = index % FALLBACK.length;
+  const c = FALLBACK[i]!;
+  return { brand: null, bg: c, chart: dark ? FALLBACK_DARK[i]! : c };
 }

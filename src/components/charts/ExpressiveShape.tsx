@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Animated, Easing, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useLoop } from '@/utils/motion';
 import { useColor, type ColorProp } from '../useColor';
 
 export type ShapeName = 'cookie9' | 'cookie4' | 'clover' | 'sunny' | 'burst';
@@ -25,12 +26,7 @@ export function ExpressiveShape({ shape, size, color, children, spin, style }: P
   const fill = useColor(color);
   const d = useMemo(() => shapePath(shape, 100), [shape]);
   const rot = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!spin) return;
-    const loop = Animated.loop(Animated.timing(rot, { toValue: 1, duration: spin * 1000, easing: Easing.linear, useNativeDriver: true }));
-    loop.start();
-    return () => loop.stop();
-  }, [spin, rot]);
+  useLoop(rot, () => Animated.timing(rot, { toValue: 1, duration: (spin ?? 1) * 1000, easing: Easing.linear, useNativeDriver: true }), { enabled: !!spin });
   const rotate = rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return (
     <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>

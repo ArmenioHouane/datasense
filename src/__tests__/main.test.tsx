@@ -150,9 +150,14 @@ test('Consumo, detalhe da app e mapa de horas com as medições enviadas', async
   await waitForText('WhatsApp', 8000);
   const tik = screen.getByTestId('app-0');
   expect(within(tik).getByText('TikTok')).toBeTruthy();
-  fireEvent.press(screen.getByTestId('fg-background'));
+  // Rede e tráfego estão no sheet «Filtros» (o período fica em destaque no topo).
+  fireEvent.press(screen.getByTestId('filters-btn'));
+  fireEvent.press(await screen.findByTestId('fg-background'));
+  fireEvent.press(screen.getByTestId('filters-done'));
   await waitForText(/% de /);
-  fireEvent.press(screen.getByTestId('fg-all'));
+  fireEvent.press(screen.getByTestId('filters-btn'));
+  fireEvent.press(await screen.findByTestId('fg-all'));
+  fireEvent.press(screen.getByTestId('filters-done'));
   fireEvent.press(screen.getByTestId('app-0'));
   await waitForText('Dados em 2.º plano', 8000);
   await waitForText(/% desta app/);

@@ -1,9 +1,8 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import DataSenseNative from '../../modules/datasense-native';
-import type { OperatorId } from '../api/types';
-import type { NativeSnapshot, NativeSmsNightlyStatus } from '../../modules/datasense-native/src/DataSenseNative.types';
+import type { NativeOemInfo, NativeSnapshot, NativeSmsNightlyStatus } from '../../modules/datasense-native/src/DataSenseNative.types';
+import { isOperatorShapedSender } from '../sms/parse';
 import { detectOperators, type DetectedSim } from './operator';
-import { parseUssdBalance, USSD, type UssdBalance } from './ussd';
 
 /** true no Android com o módulo nativo compilado; false no web/testes (sem medição real). */
 export const HAS_NATIVE = !!DataSenseNative;
@@ -68,31 +67,7 @@ export async function getSimCards(): Promise<DetectedSim[]> {
   }
 }
 
-export type UssdResult = { kind: 'parsed'; balance: UssdBalance; raw: string } | { kind: 'text'; raw: string } | { kind: 'dialer' } | { kind: 'error'; message: string };
-
-/** Saldo por USSD direto quando há código de resposta única; senão abre o marcador. */
-export async function checkBalanceByUssd(op: OperatorId, subscriptionId: number | null): Promise<UssdResult> {
-  const codes = USSD[op];
-  if (!DataSenseNative || !codes.balance) {
-    await dialUssd(codes.menu).catch(() => undefined);
-    return { kind: 'dialer' };
-  }
-  if (!(await requestCallPhone())) return { kind: 'error', message: 'Permissão de chamadas recusada' };
-  try {
-    const raw = await DataSenseNative.sendUssd(codes.balance, subscriptionId);
-    const balance = parseUssdBalance(raw);
-    return balance ? { kind: 'parsed', balance, raw } : { kind: 'text', raw };
-  } catch (e) {
-    // Android 7 não suporta USSD direto: abre o marcador e o utilizador cola a resposta.
-    if ((e as { code?: string } | null)?.code === 'ERR_USSD_UNSUPPORTED') {
-      await dialUssd(codes.menu).catch(() => undefined);
-      return { kind: 'dialer' };
-    }
-    return { kind: 'error', message: e instanceof Error ? e.message : 'A operadora não respondeu' };
-  }
-}
-
-/* ---------------- USSD dentro da app (serviço de acessibilidade) ---------------- */
+/* ---------------- USSD dentro da app (serviço de acessibilidade; só para ativar pacotes) ---------------- */
 
 export type UssdScreen = { text: string; hasInput: boolean; buttons: string[] };
 
@@ -125,7 +100,7 @@ export function ussdSessionEnd(): void {
 }
 
 /** Fonte de consumo para a sincronização (só Android). */
-export const usageSource = DataSenseNative ? { hourlyByApp: (from: number, to: number) => DataSenseNative!.getHourlyByApp(from, to) } : null;
+export const usageSource = DataSenseNative ? { hourlyByApp: (from: number, to: number) => DataSenseNative!.getHourlyByApp(from, to, false) } : null;
 
 /** Totais do aparelho (dados móveis e Wi‑Fi) exatamente como o Android os conta; null sem módulo/permissão. */
 export async function getDeviceTotals(from: number, to: number): Promise<{ mobileBytes: number; wifiBytes: number } | null> {
@@ -220,6 +195,49 @@ export function readSmsNightlyStatus(): NativeSmsNightlyStatus | null {
   }
 }
 
+/** Estado da isenção de otimização de bateria; null sem módulo (ou em caso de erro). */
+export function isIgnoringBatteryOptimizations(): boolean | null {
+  try {
+    return DataSenseNative ? !!DataSenseNative.isIgnoringBatteryOptimizations() : null;
+  } catch {
+    return null;
+  }
+}
+/** Fabricante do telemóvel (para mostrar o botão de arranque automático certo); null sem módulo. */
+export function getOemInfo(): NativeOemInfo | null {
+  try {
+    return DataSenseNative?.getOemInfo() ?? null;
+  } catch {
+    return null;
+  }
+}
+/** Abre o ecrã de arranque automático do fabricante (Xiaomi, Tecno/Infinix/itel, Huawei, Oppo, Vivo) ou, na falta dele, a lista geral de bateria. */
+export function openAutoStartSettings(): 'oem' | 'generic' | 'none' {
+  try {
+    return DataSenseNative?.openAutoStartSettings() ?? 'none';
+  } catch {
+    return 'none';
+  }
+}
+/**
+ * Aviso de «saldo baixo» avaliado nativamente pelo trabalho em segundo plano (sem a app aberta).
+ * `remainingGb` = livre à hora `at`; o consumo móvel desde então é medido no aparelho.
+ */
+export function setLowBalanceWatch(w: { remainingGb: number; totalGb: number; thresholdPct: number; at: number; expiresAt: number | null }): void {
+  try {
+    DataSenseNative?.setLowBalanceWatch(w.remainingGb * 1_073_741_824, w.totalGb * 1_073_741_824, w.thresholdPct, w.at, w.expiresAt);
+  } catch {
+    /* melhor esforço */
+  }
+}
+export function clearLowBalanceWatch(): void {
+  try {
+    DataSenseNative?.clearLowBalanceWatch();
+  } catch {
+    /* já limpo */
+  }
+}
+
 /** Abre as definições de bateria/arranque automático; false sem módulo ou se não abrir. */
 export function openBatterySettings(): boolean {
   try {
@@ -245,9 +263,14 @@ export type InboxSms = { id: number; sender: string | null; body: string; date: 
 export const smsPermissionGranted = () => check(PermissionsAndroid.PERMISSIONS.READ_SMS);
 export const requestSmsPermission = () => request(PermissionsAndroid.PERMISSIONS.READ_SMS);
 
-/** SMS recebidas desde `since` (mais recentes primeiro). [] sem módulo nativo. Lança ERR_PERMISSION sem autorização. */
-export async function readInbox(since: number, limit = 300): Promise<InboxSms[]> {
+/**
+ * SMS de OPERADORA recebidas desde `since` (mais recentes primeiro). O filtro é nativo (remetente com nome ou código curto):
+ * mensagens de números de telemóvel normais nunca chegam ao JS. `senders` = remetentes conhecidos do catálogo.
+ * [] sem módulo nativo. Lança ERR_PERMISSION sem autorização.
+ */
+export async function readInbox(since: number, limit = 300, senders: string[] = []): Promise<InboxSms[]> {
   if (!DataSenseNative) return [];
-  const list = await DataSenseNative.readSms(since, limit);
-  return list.filter((m) => typeof m.body === 'string' && m.body.length > 0).map((m) => ({ id: m.id, sender: m.sender, body: m.body!, date: m.date }));
+  const list = await DataSenseNative.readSms(since, limit, senders);
+  // Defesa em profundidade: o nativo já filtra, mas nunca se aceita aqui uma SMS de número de telemóvel normal.
+  return list.filter((m) => typeof m.body === 'string' && m.body.length > 0 && isOperatorShapedSender(m.sender)).map((m) => ({ id: m.id, sender: m.sender, body: m.body!, date: m.date }));
 }

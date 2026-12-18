@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { AppLogo, Card, ChipRow, ConnectedButtonGroup, Donut, EmptyState, ErrorState, FilterChip, Icon, IconButton, LinearProgress, ListGroup, ListItem, LoadingBlock, Scaffold, Text, type ColorProp } from '@/components';
-import type { AppsUsage, NetKind, UsageOverview } from '@/api/types';
+import { AppLogo, BottomSheet, Button, Card, ChipRow, ConnectedButtonGroup, Donut, EmptyState, ErrorState, FilterChip, Icon, IconButton, LinearProgress, ListGroup, ListItem, LoadingBlock, Scaffold, Text, TrendChart, type ColorProp, type TrendProjection } from '@/components';
+import type { AppsUsage, NetKind, Reconciliation as PackageReconciliation, UsageOverview } from '@/api/types';
 import { fmt, startOfDay, DAY } from '@/domain/format';
 import { appStyle } from '@/data/apps';
 import { useActiveRecord, useGb } from '@/hooks';
@@ -67,8 +67,28 @@ function ReconcileCard({ from, to, net, version }: ReconcileProps) {
   );
 }
 
+/** Consumo diário do pacote com projeção de quando os dados acabam (ao ritmo dos últimos 3 dias). */
+function DailyTrend({ rec, freeGb, expiresAt }: { rec: PackageReconciliation; freeGb: number; expiresAt: number | null }) {
+  const gb = useGb();
+  const days = rec.daily;
+  const recent = days.slice(-3);
+  const perDay = recent.reduce((s, x) => s + x.mb, 0) / Math.max(1, recent.length);
+  const left = (freeGb * 1024) / (perDay || 1);
+  const untilExpiry = expiresAt ? (expiresAt - Date.now()) / DAY : Number.POSITIVE_INFINITY;
+  const runsOut = perDay > 1 && freeGb > 0.05 && left < untilExpiry;
+  const projection: TrendProjection | null = runsOut ? { days: left, perDay, label: left < 1 ? 'Ao ritmo atual, os dados acabam em menos de 1 dia' : `Ao ritmo atual, os dados acabam em ~${Math.round(left)} ${Math.round(left) === 1 ? 'dia' : 'dias'}` } : null;
+  return (
+    <Card testID="daily-trend">
+      <Text variant="titleMedium">Consumo diário</Text>
+      <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginBottom: 6 }}>Este pacote · toca ou arrasta para ver cada dia</Text>
+      <TrendChart values={days.map((x) => x.mb)} labels={days.map((x) => `${Number(x.day.slice(8))}/${Number(x.day.slice(5, 7))}`)} height={140} format={(v) => gb(v / 1024)} guide={rec.idealDailyMb > 0 ? rec.idealDailyMb : undefined} guideLabel="ideal por dia" projection={projection} />
+      {!projection && perDay > 1 && freeGb > 0.05 ? <Text variant="labelMedium" color="success" style={{ marginTop: 6 }}>Ao ritmo atual, os dados chegam até ao fim da validade.</Text> : null}
+    </Card>
+  );
+}
+
 export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
-  const { colors: theme } = useTheme();
+  const { colors: theme, dark } = useTheme();
   const gb = useGb();
   const active = useActiveRecord();
   const version = useDataStore((s) => s.version);
@@ -77,10 +97,13 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
   const [traffic, setTraffic] = useState<Traffic>('all');
   const [net, setNet] = useState<NetKind>('mobile');
   const [showSystem, setShowSystem] = useState(false);
+  const [filters, setFilters] = useState(false);
   const now = Date.now();
   const from = range === 0 ? startOfDay(now) : range === 1 ? (active?.activatedAt ?? now - 7 * DAY) : now - 30 * DAY;
   const res = useResource<AppsUsage>(() => api.usage.apps(from, Date.now(), { net }), [range, active?.id, version, net]);
   const d = res.data;
+  // Consumo diário do pacote ativo (endpoint já existente, o mesmo do detalhe do pacote).
+  const daily = useResource<PackageReconciliation | null>(() => (active ? api.records.reconciliation(active.id) : Promise.resolve(null)), [active?.id, version]);
   // Ao abrir o ecrã vai buscar logo as medições mais recentes ao Android.
   useEffect(() => {
     void syncUsage();
@@ -104,17 +127,30 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
   const total = rows.reduce((s, r) => s + r.value, 0);
   const max = Math.max(...rows.map((r) => r.value), 0.0001);
   const costPerGb = active?.costPerUsedGb ?? null;
-  const colors: ColorProp[] = rows.map((r, i) => (r.key === 'other' || r.key === 'system' ? 'outlineVariant' : appStyle(r.key, i).chart));
+  const colors: ColorProp[] = rows.map((r, i) => (r.key === 'other' || r.key === 'system' ? 'outlineVariant' : appStyle(r.key, i, dark).chart));
 
   return (
     <Scaffold title="Consumo" refreshing={res.refreshing} onRefresh={() => { void syncUsage().then(() => res.reload()); }} actions={<IconButton icon="schedule" accessibilityLabel="Horas e comportamento" onPress={() => navigation.navigate('Behavior')} />}>
-      <ConnectedButtonGroup value={range} onChange={setRange} options={[{ key: 0, label: 'Hoje', testID: 'rg-0' }, { key: 1, label: active ? 'Este pacote' : '7 dias', testID: 'rg-1' }, { key: 2, label: '30 dias', testID: 'rg-2' }]} />
-      <ConnectedButtonGroup style={{ marginBottom: 0 }} value={net} onChange={setNet} options={[{ key: 'mobile', label: 'Dados móveis', testID: 'net-mobile' }, { key: 'wifi', label: 'Wi‑Fi', testID: 'net-wifi' }]} />
-      <ChipRow style={{ marginTop: 12, marginBottom: 16 }} selectedIndex={TRAFFIC.findIndex((t) => t.key === traffic)}>
-        {TRAFFIC.map((t) => (
-          <FilterChip key={t.key} testID={`fg-${t.key}`} label={t.label} selected={traffic === t.key} onPress={() => setTraffic(t.key)} />
-        ))}
-      </ChipRow>
+      <ConnectedButtonGroup style={{ marginBottom: 12 }} value={range} onChange={setRange} options={[{ key: 0, label: 'Hoje', testID: 'rg-0' }, { key: 1, label: active ? 'Este pacote' : '7 dias', testID: 'rg-1' }, { key: 2, label: '30 dias', testID: 'rg-2' }]} />
+      <View style={{ flexDirection: 'row', marginBottom: 16 }}>
+        <FilterChip testID="filters-btn" icon="tune" selected={net !== 'mobile' || traffic !== 'all'} label={`${net === 'mobile' ? 'Dados móveis' : 'Wi‑Fi'} · ${TRAFFIC.find((t) => t.key === traffic)!.label}`} onPress={() => setFilters(true)} />
+      </View>
+      <BottomSheet visible={filters} onClose={() => setFilters(false)} testID="filters-sheet">
+        <Text variant="headlineSmall" style={{ marginBottom: 16 }}>Filtros</Text>
+        <Text variant="labelMedium" color="onSurfaceVariant" style={{ marginBottom: 8 }}>REDE</Text>
+        <ConnectedButtonGroup value={net} onChange={setNet} options={[{ key: 'mobile', label: 'Dados móveis', testID: 'net-mobile' }, { key: 'wifi', label: 'Wi‑Fi', testID: 'net-wifi' }]} />
+        <Text variant="labelMedium" color="onSurfaceVariant" style={{ marginBottom: 8 }}>TRÁFEGO</Text>
+        <ChipRow style={{ marginBottom: 20 }} selectedIndex={TRAFFIC.findIndex((t) => t.key === traffic)}>
+          {TRAFFIC.map((t) => (
+            <FilterChip key={t.key} testID={`fg-${t.key}`} label={t.label} selected={traffic === t.key} onPress={() => setTraffic(t.key)} />
+          ))}
+        </ChipRow>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button testID="filters-reset" label="Repor" variant="tonal" style={{ flex: 1 }} onPress={() => { setNet('mobile'); setTraffic('all'); }} />
+          <Button testID="filters-done" label="Concluído" style={{ flex: 1 }} onPress={() => setFilters(false)} />
+        </View>
+      </BottomSheet>
+      {range === 1 && active && daily.data && daily.data.daily.length >= 2 ? <DailyTrend rec={daily.data} freeGb={active.freeGb} expiresAt={active.expiresAt} /> : null}
       {res.loading ? (
         <LoadingBlock />
       ) : res.error && !d ? (
@@ -124,7 +160,7 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
       ) : (
         <>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 20 }}>
-            <Donut values={rows.map((r) => r.value)} colors={colors}>
+            <Donut values={rows.map((r) => r.value)} colors={colors} labels={rows.map((r) => r.label)} format={gb}>
               <Text variant="titleLarge" tabular>{fmt(total, 2)}</Text>
               <Text variant="labelSmall" color="onSurfaceVariant">{net === 'mobile' ? 'GB MÓVEIS' : 'GB WI‑FI'}</Text>
             </Donut>

@@ -7,6 +7,7 @@ export type ColorScheme = {
   secondaryContainer: string; onSecondaryContainer: string;
   tertiary: string; onTertiary: string; tertiaryContainer: string; onTertiaryContainer: string;
   error: string; errorContainer: string; onErrorContainer: string;
+  flame: string;
   warning: string; warningContainer: string; onWarningContainer: string;
   success: string; successContainer: string; onSuccessContainer: string;
   teal: string; tealContainer: string; onTealContainer: string;
@@ -22,6 +23,7 @@ export const lightBase: ColorScheme = {
   secondaryContainer: '#DAE2F9', onSecondaryContainer: '#131C2B',
   tertiary: '#7A4FB5', onTertiary: '#FFFFFF', tertiaryContainer: '#EEDCFF', onTertiaryContainer: '#2A0B52',
   error: '#BA1A1A', errorContainer: '#FFDAD6', onErrorContainer: '#410002',
+  flame: '#FF8A1F',
   warning: '#8B5000', warningContainer: '#FFDCBE', onWarningContainer: '#2D1600',
   success: '#146C2E', successContainer: '#C4EED0', onSuccessContainer: '#00210B',
   teal: '#006A60', tealContainer: '#C2F0E8', onTealContainer: '#00201C',
@@ -35,6 +37,7 @@ export const darkBase: ColorScheme = {
   secondaryContainer: '#3E4759', onSecondaryContainer: '#DAE2F9',
   tertiary: '#DCB8FF', onTertiary: '#41187A', tertiaryContainer: '#5A3290', onTertiaryContainer: '#F0DBFF',
   error: '#FFB4AB', errorContainer: '#93000A', onErrorContainer: '#FFDAD6',
+  flame: '#FFA13D',
   warning: '#FFB95C', warningContainer: '#693C00', onWarningContainer: '#FFDCBE',
   success: '#8BD7A0', successContainer: '#005322', onSuccessContainer: '#A7F4BA',
   teal: '#80D5C8', tealContainer: '#005048', onTealContainer: '#A0F2E4',

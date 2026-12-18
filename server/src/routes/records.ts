@@ -125,6 +125,20 @@ function findOwned(db: DB, userId: string, id: string): RecordRow {
 
 const STATUS = ['all', 'active', 'expired', 'loss'] as const;
 
+/** ETag fraco e barato (cyrb53) — não usa node:crypto, que não existe no servidor embutido na app. */
+export function etagOf(s: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `"${(h2 >>> 0).toString(16)}${(h1 >>> 0).toString(16)}-${s.length.toString(16)}"`;
+}
+
 export function recordRoutes(r: Router, db: DB, cfg: Config) {
   r.add('GET', '/v1/records', (c) => {
     const filter = (c.query.get('status') ?? 'all') as (typeof STATUS)[number];
@@ -133,14 +147,16 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
     const all = loadViews(db, cfg, c.userId!);
     const match = (v: RecordView) => filter === 'all' || (filter === 'active' ? v.status === 'active' || v.status === 'scheduled' : filter === 'expired' ? v.status === 'expired' || v.status === 'replaced' : v.lostGb > 0.1);
     const shown = all.filter(match).sort((a, b) => b.activatedAt - a.activatedAt);
-    return {
-      body: {
-        records: shown,
-        summary: summarize(shown),
-        counts: Object.fromEntries(STATUS.map((s) => [s, all.filter((v) => s === 'all' || (s === 'active' ? v.status === 'active' || v.status === 'scheduled' : s === 'expired' ? v.status === 'expired' || v.status === 'replaced' : v.lostGb > 0.1)).length])),
-        months: monthly(all, tz),
-      },
+    const body = {
+      records: shown,
+      summary: summarize(shown),
+      counts: Object.fromEntries(STATUS.map((s) => [s, all.filter((v) => s === 'all' || (s === 'active' ? v.status === 'active' || v.status === 'scheduled' : s === 'expired' ? v.status === 'expired' || v.status === 'replaced' : v.lostGb > 0.1)).length])),
+      months: monthly(all, tz),
     };
+    // Pedido condicional: o consumo muda sem mexer em updated_at, por isso o ETag é do corpo calculado (poupa a transferência e o reprocessamento no cliente).
+    const etag = etagOf(JSON.stringify(body));
+    if (c.req.headers['if-none-match'] === etag) return { status: 304, headers: { etag } };
+    return { body, headers: { etag } };
   });
 
   r.add('GET', '/v1/records/:id', (c) => {
@@ -176,6 +192,8 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
     const activatedAt = v.num('activatedAt');
     const mode = v.oneOf('mode', ['new', 'accumulate', 'replace'] as const, true) ?? 'accumulate';
     const source = v.oneOf('source', ['catalog', 'sms', 'share', 'renew', 'onboarding'] as const, true) ?? 'catalog';
+    // Valor realmente cobrado (lido da SMS): quando presente substitui o preço do catálogo neste registo.
+    const chargedMt = v.num('chargedMt', { optional: true, min: 0, max: 100_000 });
     v.done();
     const p = PACKAGES.get(packageId!);
     if (!sellable(p)) throw badRequest(p ? 'Este pacote já não é vendido pela operadora' : 'Pacote desconhecido', { packageId: p ? 'Pacote retirado do catálogo' : 'Não existe no catálogo' });
@@ -193,7 +211,7 @@ export function recordRoutes(r: Router, db: DB, cfg: Config) {
           .filter((x) => x.status === 'active' && PACKAGES.get(x.packageId)!.operator === p.operator)
           .map((x) => x.id);
       }
-      db.prepare('INSERT INTO records (id, user_id, package_id, activated_at, used_gb, source, created_at, updated_at, price_mzn, gb_snap) VALUES (?,?,?,?,0,?,?,?,?,?)').run(id, c.userId!, p.id, activatedAt!, source, now, now, p.price, p.gb);
+      db.prepare('INSERT INTO records (id, user_id, package_id, activated_at, used_gb, source, created_at, updated_at, price_mzn, gb_snap) VALUES (?,?,?,?,0,?,?,?,?,?)').run(id, c.userId!, p.id, activatedAt!, source, now, now, chargedMt ?? p.price, p.gb);
       for (const rid of rep) db.prepare('UPDATE records SET replaced_by = ?, updated_at = ? WHERE id = ?').run(id, now, rid);
       if (idem) db.prepare('INSERT OR REPLACE INTO idempotency (user_id, key, record_id, created_at) VALUES (?,?,?,?)').run(c.userId!, idem, id, now);
       return rep;

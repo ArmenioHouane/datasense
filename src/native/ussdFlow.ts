@@ -1,10 +1,10 @@
 import type { OperatorId } from '../api/types';
 import { extractVolumes, norm } from '../sms/parse';
-import { parseUssdBalance, USSD, type UssdBalance } from './ussd';
+import { USSD } from './ussd';
 
 /**
- * Fluxos USSD completos dentro da app: marca o código da operadora, navega os menus sozinha e devolve o resultado
- * (saldo de dados ou pacote ativado). Funciona por RÓTULOS («Internet», «Saldo», o preço e o volume do pacote), não por
+ * Fluxo USSD completo dentro da app: marca o código da operadora, navega os menus sozinha e devolve o resultado
+ * (pacote ativado). Não há consulta de saldo por USSD (o saldo vem das SMS). Funciona por RÓTULOS («Internet», «Saldo», o preço e o volume do pacote), não por
  * números fixos, porque as operadoras mudam a ordem dos menus. A IA só entra, se existir, quando nenhum rótulo serve.
  *
  * Regras de segurança:
@@ -20,7 +20,7 @@ export type UssdIO = {
 export type MenuOption = { key: string; label: string };
 
 export type UssdPackageTarget = { name: string; priceMzn: number; volumeMb: number; category?: string | null; validityDays?: number | null };
-export type UssdGoal = { kind: 'balance' } | { kind: 'activate'; pkg: UssdPackageTarget };
+export type UssdGoal = { kind: 'activate'; pkg: UssdPackageTarget };
 
 export type UssdTrail = { sent: string | null; text: string; why: string };
 export type UssdRunResult = {
@@ -28,7 +28,6 @@ export type UssdRunResult = {
   status: 'done' | 'cancelled' | 'stuck' | 'error';
   screen: UssdScreenLike | null;
   text: string;
-  balance: UssdBalance | null;
   /** Só para ativação: o texto final indica sucesso, falha ou não se percebe. */
   outcome: 'success' | 'failed' | 'unknown' | null;
   trail: UssdTrail[];
@@ -84,12 +83,6 @@ export function confirmOption(options: MenuOption[]): MenuOption | null {
 
 type Stage = { re: RegExp; /** Número habitual do menu (só se nenhum rótulo servir). */ hint?: string };
 
-/** Caminho até ao saldo de dados, por rótulos. Vodacom: *111# › 5 Internet; Movitel: *155# › 3 Internet; Tmcel: *123# › 2 NetGiro. */
-export const BALANCE_PATH: Record<OperatorId, Stage[]> = {
-  vodacom: [{ re: /\b(internet|dados)\b/, hint: '5' }, { re: /\b(saldo|consult\w*|verific\w*)\b/ }],
-  movitel: [{ re: /\b(internet|dados)\b/, hint: '3' }, { re: /\b(saldo|consult\w*|verific\w*)\b/ }],
-  tmcel: [{ re: /\b(netgiro|internet|dados)\b/, hint: '2' }, { re: /\b(saldo|consult\w*)\b/ }],
-};
 /** Caminho até à lista de pacotes (o resto — validade, pacote, confirmação — decide-se pelo pacote). */
 export const ACTIVATE_PATH: Record<OperatorId, Stage[]> = {
   vodacom: [{ re: /\b(internet|dados)\b/, hint: '5' }],
@@ -150,7 +143,7 @@ const KEY_OK = /^[0-9*#]{1,12}$/;
 export async function runUssdGoal(o: RunOptions): Promise<UssdRunResult> {
   const trail: UssdTrail[] = [];
   const max = o.maxSteps ?? 8;
-  const path = (o.goal.kind === 'balance' ? BALANCE_PATH : ACTIVATE_PATH)[o.operator];
+  const path = ACTIVATE_PATH[o.operator];
   let stage = 0;
   let usedCategory = false;
   const seen = new Set<string>();
@@ -158,9 +151,8 @@ export async function runUssdGoal(o: RunOptions): Promise<UssdRunResult> {
 
   const result = (status: UssdRunResult['status'], extra: Partial<UssdRunResult> = {}): UssdRunResult => {
     const text = screen?.text ?? '';
-    const balance = o.goal.kind === 'balance' && text ? parseUssdBalance(text) : null;
-    const outcome = o.goal.kind === 'activate' && status === 'done' ? activationOutcome(text) : null;
-    return { status, screen, text, balance, outcome, trail, ...extra };
+    const outcome = status === 'done' ? activationOutcome(text) : null;
+    return { status, screen, text, outcome, trail, ...extra };
   };
   const log = (sent: string | null, text: string, why: string) => {
     const t = { sent, text, why };
@@ -181,8 +173,6 @@ export async function runUssdGoal(o: RunOptions): Promise<UssdRunResult> {
     const text = screen.text;
     const opts = parseMenu(text);
 
-    // Saldo de dados já na resposta, sem mais menus: terminou.
-    if (o.goal.kind === 'balance' && parseUssdBalance(text) && opts.length < 2) return result('done');
     // Sem campo de resposta: é o texto final.
     if (!screen.hasInput) return result('done');
 
@@ -192,7 +182,7 @@ export async function runUssdGoal(o: RunOptions): Promise<UssdRunResult> {
     // 1. Confirmação («1. Sim 2. Não»): só com o utilizador.
     const yes = confirmOption(opts);
     if (yes) {
-      if (o.goal.kind !== 'activate' || !o.confirm) return result('stuck');
+      if (!o.confirm) return result('stuck');
       const ok = await o.confirm(text);
       if (!ok || cancelled()) return result('cancelled');
       send = yes.key;
@@ -201,19 +191,17 @@ export async function runUssdGoal(o: RunOptions): Promise<UssdRunResult> {
 
     // 2. Rótulos conhecidos.
     if (send === null && opts.length) {
-      if (o.goal.kind === 'activate') {
-        const p = bestPackage(opts, o.goal.pkg);
-        if (p) {
-          send = p.key;
-          why = `Pacote ${p.label}`;
-        } else if (!usedCategory) {
-          const re = categoryRegex(o.goal.pkg);
-          const c = re ? opts.find((x) => re.test(norm(x.label))) : undefined;
-          if (c) {
-            send = c.key;
-            usedCategory = true;
-            why = c.label;
-          }
+      const p = bestPackage(opts, o.goal.pkg);
+      if (p) {
+        send = p.key;
+        why = `Pacote ${p.label}`;
+      } else if (!usedCategory) {
+        const re = categoryRegex(o.goal.pkg);
+        const c = re ? opts.find((x) => re.test(norm(x.label))) : undefined;
+        if (c) {
+          send = c.key;
+          usedCategory = true;
+          why = c.label;
         }
       }
       if (send === null && stage < path.length) {

@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { ActivityIndicator, Animated, Image, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
+import { SHAPE } from '@/theme/tokens';
+import { pulseSequence, useLoop } from '@/utils/motion';
 import { initials, relativeDay } from '@/domain/format';
 import { Text } from './Text';
 import { Icon, BrandIcon, type IconName, type BrandName } from './icons/Icon';
@@ -38,7 +40,7 @@ export function Steps({ total, current }: { total: number; current: number }) {
 export function EmptyState({ icon, title, body, action, onAction, testID }: { icon: IconName; title: string; body: string; action?: string; onAction?: () => void; testID?: string }) {
   const { colors } = useTheme();
   return (
-    <View testID={testID} style={{ alignItems: 'center', padding: 36, paddingHorizontal: 20, backgroundColor: colors.surfaceContainerLowest, borderRadius: 28, marginBottom: 12 }}>
+    <View testID={testID} style={{ alignItems: 'center', padding: 36, paddingHorizontal: 20, backgroundColor: colors.surfaceContainerLowest, borderRadius: SHAPE.extraLarge, marginBottom: 12 }}>
       <ExpressiveShape shape="sunny" size={72} color="secondaryContainer" style={{ marginBottom: 12 }}>
         <Icon name={icon} size={32} color="onSecondaryContainer" />
       </ExpressiveShape>
@@ -53,7 +55,7 @@ export function EmptyState({ icon, title, body, action, onAction, testID }: { ic
 export function ErrorState({ message, onRetry, offline }: { message: string; onRetry: () => void; offline?: boolean }) {
   const { colors } = useTheme();
   return (
-    <View testID="error-state" accessibilityLiveRegion="polite" style={{ alignItems: 'center', padding: 32, paddingHorizontal: 20, backgroundColor: colors.surfaceContainerLowest, borderRadius: 28, marginBottom: 12 }}>
+    <View testID="error-state" accessibilityLiveRegion="polite" style={{ alignItems: 'center', padding: 32, paddingHorizontal: 20, backgroundColor: colors.surfaceContainerLowest, borderRadius: SHAPE.extraLarge, marginBottom: 12 }}>
       <ExpressiveShape shape="clover" size={72} color="errorContainer" style={{ marginBottom: 12 }}>
         <Icon name={offline ? 'cloudOff' : 'error'} size={32} color="onErrorContainer" />
       </ExpressiveShape>
@@ -80,11 +82,7 @@ export function StatusBanner({ offline, pending, syncing }: { offline: boolean; 
 export function Skeleton({ width = '100%', height = 14, radius = 8, style }: { width?: DimensionValue; height?: number; radius?: number; style?: StyleProp<ViewStyle> }) {
   const { colors } = useTheme();
   const o = useRef(new Animated.Value(0.5)).current;
-  useEffect(() => {
-    const l = Animated.loop(Animated.sequence([Animated.timing(o, { toValue: 1, duration: 550, useNativeDriver: true }), Animated.timing(o, { toValue: 0.5, duration: 550, useNativeDriver: true })]));
-    l.start();
-    return () => l.stop();
-  }, [o]);
+  useLoop(o, () => pulseSequence(o, 0.5, 1, 550), { rest: 0.75 });
   return <Animated.View style={[{ width, height, borderRadius: radius, backgroundColor: colors.surfaceContainerHigh, opacity: o }, style]} />;
 }
 
@@ -93,7 +91,7 @@ export function LoadingBlock({ rows = 3 }: { rows?: number }) {
   const { colors } = useTheme();
   return (
     <View testID="loading" accessibilityLabel="A carregar">
-      <View style={{ backgroundColor: colors.surfaceContainerLowest, borderRadius: 28, padding: 20, marginBottom: 12, gap: 10 }}>
+      <View style={{ backgroundColor: colors.surfaceContainerLowest, borderRadius: SHAPE.extraLarge, padding: 20, marginBottom: 12, gap: 10 }}>
         <Skeleton width="40%" />
         <Skeleton width="70%" height={28} />
         <Skeleton width="55%" />

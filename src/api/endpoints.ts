@@ -1,7 +1,7 @@
 import type { Client } from './client.ts';
 import type { AssistantRequest, AssistantResponse } from '../assistant/types.ts';
 import type {
-  Answer, AppsUsage, Catalog, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, RecordSource, RegisterMode, Session, Settings, Tokens, UsageBucket, UsageOverview, User,
+  Answer, AppsUsage, Catalog, CreateRecordBody, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, Session, Settings, Tokens, UsageBucket, UsageOverview, UsageUploadResult, User,
 } from './types.ts';
 
 type RestoreCounts = { received: number; imported: number; skipped: number };
@@ -36,7 +36,13 @@ export function endpoints(c: Client) {
       list: (status: HistoryFilter = 'all') => request<RecordList>('/v1/records', { query: { status } }),
       get: (id: string) => request<{ record: PackageRecord }>(`/v1/records/${encodeURIComponent(id)}`),
       check: (packageId: string, activatedAt: number) => request<{ conflict: PackageRecord | null; expiresAt: number | null }>('/v1/records/check', { method: 'POST', body: { packageId, activatedAt } }),
-      create: (b: { packageId: string; activatedAt: number; mode: RegisterMode; source: RecordSource }, idempotencyKey: string) =>
+      /** Lista com pedido condicional: `data` é null quando o servidor responde 304 (nada mudou desde `etag`). */
+      listConditional: async (status: HistoryFilter = 'all', etag?: string | null): Promise<{ data: RecordList | null; etag: string | null }> => {
+        let tag: string | null = etag ?? null;
+        const data = await request<RecordList | undefined>('/v1/records', { query: { status }, headers: etag ? { 'if-none-match': etag } : {}, onResponse: (res) => void (tag = res.headers?.get?.('etag') ?? null) });
+        return { data: data ?? null, etag: tag };
+      },
+      create: (b: CreateRecordBody, idempotencyKey: string) =>
         request<{ record: PackageRecord; replaced: string[]; idempotent?: boolean }>('/v1/records', { method: 'POST', body: b, idempotencyKey }),
       update: (id: string, activatedAt: number) => request<{ record: PackageRecord }>(`/v1/records/${encodeURIComponent(id)}`, { method: 'PATCH', body: { activatedAt } }),
       remove: (id: string) => request<void>(`/v1/records/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -44,7 +50,8 @@ export function endpoints(c: Client) {
       reconciliation: (id: string) => request<Reconciliation>(`/v1/records/${encodeURIComponent(id)}/reconciliation`),
     },
     usage: {
-      upload: (buckets: UsageBucket[]) => request<{ accepted: number; lastHour: number | null }>('/v1/usage', { method: 'POST', body: { buckets }, idempotencyKey: `usage-${buckets[0]?.hour ?? 0}-${buckets.length}` }),
+      /** `deviceId`: id estável da instalação — vários telemóveis na mesma conta somam-se em vez de se sobrescreverem. */
+      upload: (buckets: UsageBucket[], deviceId?: string) => request<UsageUploadResult>('/v1/usage', { method: 'POST', body: deviceId ? { buckets, deviceId } : { buckets }, idempotencyKey: `usage-${buckets[0]?.hour ?? 0}-${buckets.length}` }),
       apps: (from: number, to: number, opts: { net?: 'mobile' | 'wifi' | 'all'; sim?: number } = {}) => request<AppsUsage>('/v1/usage/apps', { query: { from, to, net: opts.net, sim: opts.sim } }),
       overview: (from: number, to: number) => request<UsageOverview>('/v1/usage/overview', { query: { from, to } }),
       heatmap: (from: number, to: number, opts: { packageName?: string; background?: boolean; net?: 'mobile' | 'wifi' | 'all'; sim?: number } = {}) =>

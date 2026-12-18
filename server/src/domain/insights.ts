@@ -27,16 +27,34 @@ export function estimateNeed(views: RecordView[], usage: UsageRow[], now: number
     return mk(daily, 'device', byDay.size);
   }
   const done = views.filter((v) => v.status === 'expired').slice(-6);
-  if (!done.length) return null;
+  if (done.length) {
+    let gb = 0;
+    let days = 0;
+    for (const v of done) {
+      const p = PACKAGES.get(v.packageId)!;
+      if (p.unlimitedValidity) continue;
+      gb += v.usedGb;
+      days += p.hours ? p.hours / 24 : p.days!;
+    }
+    if (days) return mk(gb / days, 'records', done.length);
+  }
+  // Sem 7 dias nem pacotes expirados: usa os dias já medidos ou os pacotes ativos com consumo.
+  const measuredGb = [...byDay.values()].reduce((a, b) => a + b, 0);
+  if (byDay.size >= 1 && measuredGb > 0.01) {
+    return mk(measuredGb / byDay.size, 'device', byDay.size);
+  }
+  const activeUsed = views.filter((v) => v.status === 'active' && !PACKAGES.get(v.packageId)?.unlimitedValidity && v.usedGb > 0.01);
+  if (!activeUsed.length) return null;
   let gb = 0;
   let days = 0;
-  for (const v of done) {
+  for (const v of activeUsed) {
     const p = PACKAGES.get(v.packageId)!;
-    if (p.unlimitedValidity) continue;
+    const maxDays = p.hours ? p.hours / 24 : p.days!;
+    const elapsed = Math.min(maxDays, Math.max(1, (now - v.activatedAt) / DAY));
     gb += v.usedGb;
-    days += p.hours ? p.hours / 24 : p.days!;
+    days += elapsed;
   }
-  return days ? mk(gb / days, 'records', done.length) : null;
+  return days ? mk(gb / days, 'records', activeUsed.length) : null;
 }
 
 function mk(daily: number, basis: Need['basis'], samples: number): Need {
@@ -277,16 +295,35 @@ export function ask(question: string, ctx: { views: RecordView[]; usage: UsageRo
   const { views, usage, now, tz } = ctx;
   const months = monthly(views, tz);
   const need = estimateNeed(views, usage, now, tz);
-  const noData = (intent: string): Answer => ({ intent, calc: null, text: 'Ainda não tenho dados suficientes. Regista os teus pacotes e deixa o DataSense medir o consumo durante alguns dias.' });
+  const hasActive = views.some((v) => v.status === 'active');
+  const noData = (intent: string): Answer => ({
+    intent,
+    calc: null,
+    text: hasActive
+      ? 'Já tens pacote ativo, mas ainda sem consumo suficiente para calcular este resumo. Usa alguns megabytes ou cola o saldo da operadora por SMS.'
+      : 'Ainda não tenho dados suficientes. Regista os teus pacotes e deixa o DataSense medir o consumo durante alguns dias.',
+  });
 
-  if (/compr|7 dias|semana|preciso|quanto (devo|preciso)/.test(q)) {
+  if (/gast|paguei|custo/.test(q) && /7 dias|semana/.test(q) && !/compr|recomenda|ideal/.test(q)) {
+    const recent = views.filter((v) => v.status !== 'replaced' && v.activatedAt >= now - 7 * DAY);
+    if (!recent.length) return noData('spend');
+    const s = summarize(recent);
+    const perGb = s.usedGb > 0.01 ? round(s.spent / s.usedGb, 2) : null;
+    return {
+      intent: 'spend',
+      text: `Nos últimos 7 dias gastaste **${fmt(s.spent)} MZN** em ${s.count} ${s.count === 1 ? 'pacote' : 'pacotes'} e usaste **${gbText(s.usedGb)}**` + (perGb ? ` — **${fmt(perGb, 2)} MZN por GB** usado.` : '.'),
+      calc: recent.map((v) => `${PACKAGES.get(v.packageId)?.name ?? v.packageId}: ${fmt(v.priceMzn)} MZN`).join(' + ') + (recent.length > 1 ? ` = ${fmt(s.spent)} MZN` : ''),
+    };
+  }
+  if (/compr|preciso|recomenda|ideal|quanto (devo|preciso)|para (\d+|a|esta) semana|7 dias/.test(q)) {
     if (!need) return noData('need');
     const plans = idealPlans(ctx.operator, need, null);
     const best = plans[0];
+    const prelim = need.basis === 'device' && need.samples < 7 ? ` (preliminar: ${need.samples} ${need.samples === 1 ? 'dia' : 'dias'})` : '';
     return {
       intent: 'need',
       text: `Para os próximos 7 dias deves precisar de **${gbText(need.weeklyGb)}**.` + (best ? ` Ao teu ritmo, a opção mais económica é **${best.name}${best.topUp ? ' + ' + best.topUp.name : ''}** (~${fmt(best.monthlyCost)} MZN/mês).` : ''),
-      calc: `${fmt(need.dailyGb, 3)} GB/dia × 7 = ${fmt(need.weeklyGb, 2)} GB` + (need.basis === 'device' ? ` (medido em ${need.samples} dias)` : ` (média de ${need.samples} pacotes)`),
+      calc: `${fmt(need.dailyGb, 3)} GB/dia × 7 = ${fmt(need.weeklyGb, 2)} GB` + (need.basis === 'device' ? ` (medido em ${need.samples} ${need.samples === 1 ? 'dia' : 'dias'}${prelim ? ', preliminar' : ''})` : ` (média de ${need.samples} ${need.samples === 1 ? 'pacote' : 'pacotes'})`),
     };
   }
   if (/expir|perd|sobr|deixei/.test(q)) {
@@ -319,11 +356,14 @@ export function ask(question: string, ctx: { views: RecordView[]; usage: UsageRo
       calc: m.costPerUsedGb ? `${fmt(m.spent)} ÷ ${fmt(m.usedGb, 2)} = ${fmt(m.costPerUsedGb, 2)}` : null,
     };
   }
-  if (/saldo|resta|livre/.test(q)) {
+  if (/saldo|resta|livre|ativo/.test(q)) {
     const a = views.filter((v) => v.status === 'active');
     if (!a.length) return { intent: 'balance', calc: null, text: 'Não tens nenhum pacote ativo registado.' };
     const free = a.reduce((s, v) => s + v.freeGb, 0);
-    return { intent: 'balance', text: `Tens **${gbText(free)}** livres em ${a.length} ${a.length === 1 ? 'pacote ativo' : 'pacotes ativos'}.`, calc: null };
+    const calc = a.length === 1
+      ? `${fmt(a[0]!.boughtGb, 2)} − ${fmt(a[0]!.usedGb, 2)} = ${fmt(free, 2)} GB`
+      : a.map((v) => `${PACKAGES.get(v.packageId)?.name ?? v.packageId}: ${fmt(v.freeGb, 2)} GB`).join(' + ') + ` = ${fmt(free, 2)} GB`;
+    return { intent: 'balance', text: `Tens **${gbText(free)}** livres em ${a.length} ${a.length === 1 ? 'pacote ativo' : 'pacotes ativos'}.`, calc };
   }
   return { intent: 'unknown', calc: null, text: 'Ainda não sei responder a isso. Experimenta: *quanto comprar para 7 dias*, *pacotes expirados*, *que app gasta mais* ou *gasto por mês*.' };
 }

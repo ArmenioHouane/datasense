@@ -141,8 +141,8 @@ export function PackagesScreen({ navigation }: TabScreenProps<'Packages'>) {
                           subtitle={<Text variant="bodyMedium" color="onSurfaceVariant" tabular>{`${range} · ${gb(r.usedGb)} de ${volumeLabel(p)}`}</Text>}
                           trailing={
                             <View style={{ alignItems: 'flex-end' }}>
-                              <Text variant="bodyMedium" tabular>{r.costPerUsedGb ? fmt(r.costPerUsedGb, 2) : '—'}</Text>
-                              <Text variant="bodySmall" color="onSurfaceVariant">MZN/GB</Text>
+                              <Text variant="bodyMedium" tabular>{fmt(r.costPerUsedGb ?? p.price / p.gb, 2)}</Text>
+                              <Text variant="bodySmall" color="onSurfaceVariant">{r.costPerUsedGb ? 'MZN/GB usado' : 'MZN/GB base'}</Text>
                             </View>
                           }
                         >

@@ -26,6 +26,8 @@ export type SmsAnalysis = {
   volumeMb: number | null;
   bonusMb: number | null;
   priceMt: number | null;
+  /** Valor realmente cobrado, lido de «debitado/cobrado/custo/pagaste…» (só ativações de remetente de operadora). */
+  chargedMt: number | null;
   validity: { days?: number; hours?: number; unlimited?: boolean } | null;
   validUntil: number | null;
   /** Saldo de dados restante (SMS de saldo). */
@@ -143,6 +145,23 @@ export function extractVolumes(text: string): Vol[] {
     out.push({ mb: mb < 1 ? Math.round(mb * 10_000) / 10_000 : Math.round(mb * 100) / 100, raw: m[0], index: m.index, bonus });
   }
   return out;
+}
+
+/**
+ * Valor cobrado (MT) em frases como «foi debitado o valor de 20,00MT», «cobrado 20 MT», «custo: 20MT», «pagaste 20MT»,
+ * «pagamento de 20 MT». Frases terminadas por ponto cortam a procura (para não apanhar «Saldo: 15MT» da frase seguinte)
+ * e o saldo restante nunca conta.
+ */
+export function extractCharged(text: string): number | null {
+  const re = /\b(?:debitad[oa]s?|cobrad[oa]s?|custo|pagaste|pagamento)\b([^\d.;!?]{0,30}?)(\d+(?:[.,]\d{1,2})?)\s?(?:mt|mts|mzn|meticais)\b/gi;
+  const t = norm(text);
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) {
+    if (/\b(restam?|resta|ficou|ficas|atual|actual|restante|disponivel|bonus)\b/.test(m[1]!)) continue;
+    const n = Number(m[2]!.replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
 }
 
 /** Preço em meticais (ignora o saldo de crédito: “Saldo: 15MT”). */
@@ -288,7 +307,7 @@ function analyzeWith(input: SmsInput, catalog: CatalogLike, opts: { defaultOpera
   const reasons: string[] = [];
   const operator = detectOperator(t, input.sender, catalog.operators, opts.defaultOperator);
   const ref = input.date ?? opts.now ?? Date.now();
-  const empty: SmsAnalysis = { kind: 'other', operator, packageId: null, candidates: [], matchedBy: null, fields: [], volumeMb: null, bonusMb: null, priceMt: null, validity: null, validUntil: null, remainingMb: null, activatedAt: null, reasons };
+  const empty: SmsAnalysis = { kind: 'other', operator, packageId: null, candidates: [], matchedBy: null, fields: [], volumeMb: null, bonusMb: null, priceMt: null, chargedMt: null, validity: null, validUntil: null, remainingMb: null, activatedAt: null, reasons };
 
   const vols = extractVolumes(body);
   const main = vols.find((v) => !v.bonus) ?? null;
@@ -416,6 +435,7 @@ function analyzeWith(input: SmsInput, catalog: CatalogLike, opts: { defaultOpera
     volumeMb: main?.mb ?? null,
     bonusMb: bonus?.mb ?? null,
     priceMt: price?.mt ?? null,
+    chargedMt: kind === 'activation' && fromOperator(input.sender, catalog.operators) ? extractCharged(body) : null,
     validity: validityOut,
     validUntil: until?.at ?? null,
     remainingMb,
@@ -424,12 +444,36 @@ function analyzeWith(input: SmsInput, catalog: CatalogLike, opts: { defaultOpera
   };
 }
 
-/** Só SMS que podem ser de uma operadora (para não analisar conversas pessoais). */
+const PHONE_SENDER = /^(\+|00)?(258)?8[2-7]\d{7}$/;
+
+/** Remetente com forma de operadora: código curto (3–6 dígitos) ou nome com letras. Nunca um número de telemóvel normal nem vazio. */
+export function isOperatorShapedSender(sender: string | null | undefined): boolean {
+  const raw = (sender ?? '').trim();
+  if (!raw || raw.length > 16 || raw.includes('@')) return false;
+  const compact = raw.replace(/[\s-]/g, '');
+  if (PHONE_SENDER.test(compact)) return false;
+  if (/^\d{3,6}$/.test(compact)) return true;
+  return /[a-z]/i.test(raw);
+}
+
+const senderMatches = (sender: string | null | undefined, operators: Operator[]) => {
+  const s = (sender ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return !!s && operators.some((o) => o.smsSenders.some((k) => (/^\d+$/.test(k) ? s === k : s.includes(k))));
+};
+
+/** Remetente conhecido de uma operadora, ou SMS sem remetente (texto colado pelo utilizador). */
+function fromOperator(sender: string | null | undefined, operators: Operator[]): boolean {
+  return !(sender ?? '').trim() || senderMatches(sender, operators);
+}
+
+/**
+ * Só SMS de remetentes de operadora (para nunca analisar conversas pessoais). O filtro principal é nativo (SmsInbox.kt);
+ * isto é a segunda barreira. Remetente conhecido do catálogo → sim. Outro remetente com nome/código curto → só se o texto
+ * trouxer volume de dados E tema de pacote. Números de telemóvel e remetente em falta → nunca.
+ */
 export function looksLikeOperatorSms(input: SmsInput, operators: Operator[]): boolean {
-  const s = (input.sender ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  // Números de telemóvel comuns (8x xxx xxxx) são pessoas, não a operadora.
-  if (/^(258)?8[2-7]\d{7}$/.test(s)) return false;
-  if (operators.some((o) => o.smsSenders.some((k) => (/^\d+$/.test(k) ? s === k : s.includes(k))))) return true;
+  if (!isOperatorShapedSender(input.sender)) return false;
+  if (senderMatches(input.sender, operators)) return true;
   const t = norm(input.body ?? '');
   return /\d\s?(gb|mb)\b/.test(t) && /\b(pacote|dados|internet|netgiro|wftti|bundle|saldo|oferta)\b/.test(t);
 }

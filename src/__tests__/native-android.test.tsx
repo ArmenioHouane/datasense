@@ -5,7 +5,12 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 
 const mockNative = {
-  sendUssd: jest.fn(),
+  readSms: jest.fn(async (): Promise<unknown[]> => []),
+  isIgnoringBatteryOptimizations: jest.fn(() => false),
+  getOemInfo: jest.fn(() => ({ manufacturer: 'TECNO', family: 'transsion', autoStartKnown: true })),
+  openAutoStartSettings: jest.fn(() => 'oem'),
+  setLowBalanceWatch: jest.fn(),
+  clearLowBalanceWatch: jest.fn(),
   getSimCards: jest.fn(),
   hasUsageAccess: jest.fn(() => true),
   openUsageAccessSettings: jest.fn(),
@@ -27,42 +32,42 @@ jest.mock('../../modules/datasense-native', () => ({ __esModule: true, default: 
 // device.ts lê Platform.OS ao carregar: definir antes de o importar.
 Object.defineProperty(Platform, 'OS', { get: () => 'android', configurable: true });
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { checkBalanceByUssd, getSimCards, scheduleBackgroundSync, cancelBackgroundSync, readSnapshot, openBatterySettings, scheduleSmsNightly, cancelSmsNightly, markSmsScanned, readSmsNightlyStatus } = require('../native/device') as typeof import('../native/device');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { USSD } = require('../native/ussd') as typeof import('../native/ussd');
+const { readInbox, isIgnoringBatteryOptimizations, getOemInfo, openAutoStartSettings, setLowBalanceWatch, getSimCards, scheduleBackgroundSync, cancelBackgroundSync, readSnapshot, openBatterySettings, scheduleSmsNightly, cancelSmsNightly, markSmsScanned, readSmsNightlyStatus } = require('../native/device') as typeof import('../native/device');
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
   jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
-  USSD.vodacom.balance = '*100#';
-});
-afterAll(() => {
-  USSD.vodacom.balance = null;
 });
 
-test('USSD direto: resposta da operadora é lida como saldo', async () => {
-  mockNative.sendUssd.mockResolvedValueOnce('Saldo de dados: 2,70GB valido ate 10/12/2026 23:59');
-  const r = await checkBalanceByUssd('vodacom', 3);
-  expect(mockNative.sendUssd).toHaveBeenCalledWith('*100#', 3);
-  expect(r).toMatchObject({ kind: 'parsed', balance: { gb: 2.7 } });
+test('SMS: passa os remetentes ao nativo e descarta números de telemóvel normais (defesa em profundidade)', async () => {
+  mockNative.readSms.mockResolvedValueOnce([
+    { id: 1, sender: 'Vodacom', body: 'Pacote ativado: 2GB', date: 10 },
+    { id: 2, sender: '+258841234567', body: 'tens 2GB para me passar?', date: 11 },
+    { id: 3, sender: null, body: 'sem remetente 1GB', date: 12 },
+    { id: 4, sender: '111', body: 'Saldo: 500MB', date: 13 },
+  ]);
+  const r = await readInbox(5, 100, ['vodacom', '111']);
+  expect(mockNative.readSms).toHaveBeenCalledWith(5, 100, ['vodacom', '111']);
+  expect(r.map((m) => m.id)).toEqual([1, 4]);
 });
 
-test('Android 7 (sem USSD direto): abre o marcador em vez de mostrar erro', async () => {
-  mockNative.sendUssd.mockRejectedValueOnce(Object.assign(new Error('USSD direto requer Android 8 ou superior'), { code: 'ERR_USSD_UNSUPPORTED' }));
-  expect(await checkBalanceByUssd('vodacom', null)).toEqual({ kind: 'dialer' });
-  expect(Linking.openURL).toHaveBeenCalledWith('tel:' + encodeURIComponent('*111#'));
+test('o saldo já não se consulta por USSD (sem checkBalanceByUssd nem sendUssd no módulo)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  expect(require('../native/device')).not.toHaveProperty('checkBalanceByUssd');
+  expect(mockNative).not.toHaveProperty('sendUssd');
 });
 
-test('operadora não responde: erro com mensagem', async () => {
-  mockNative.sendUssd.mockRejectedValueOnce(Object.assign(new Error('A operadora não respondeu (código -1)'), { code: 'ERR_USSD' }));
-  expect(await checkBalanceByUssd('vodacom', null)).toEqual({ kind: 'error', message: 'A operadora não respondeu (código -1)' });
-});
-
-test('permissão de chamadas recusada: erro claro, sem pedido USSD', async () => {
-  jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
-  expect(await checkBalanceByUssd('vodacom', null)).toEqual({ kind: 'error', message: 'Permissão de chamadas recusada' });
-  expect(mockNative.sendUssd).not.toHaveBeenCalled();
+test('2.º plano: bateria, arranque automático por fabricante e vigia de saldo baixo', () => {
+  expect(isIgnoringBatteryOptimizations()).toBe(false);
+  expect(getOemInfo()).toMatchObject({ family: 'transsion', autoStartKnown: true });
+  expect(openAutoStartSettings()).toBe('oem');
+  setLowBalanceWatch({ remainingGb: 1, totalGb: 2, thresholdPct: 15, at: 99, expiresAt: null });
+  expect(mockNative.setLowBalanceWatch).toHaveBeenCalledWith(1_073_741_824, 2_147_483_648, 15, 99, null);
+  mockNative.openAutoStartSettings.mockImplementationOnce(() => {
+    throw new Error('x');
+  });
+  expect(openAutoStartSettings()).toBe('none');
 });
 
 test('SIM: operadora detetada; falha do módulo devolve lista vazia', async () => {

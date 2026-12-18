@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 /** Migrações por ordem. Nunca editar uma migração já publicada — acrescentar outra. */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE users (
     id TEXT PRIMARY KEY,
@@ -130,6 +130,43 @@ const MIGRATIONS: string[] = [
     tz TEXT NOT NULL
   );
   CREATE INDEX usage_hour ON usage_hourly(hour);
+  `,
+  `
+  -- Vários dispositivos na mesma conta: o consumo passa a ser guardado por dispositivo (device_id) e somado nas leituras.
+  -- Linhas anteriores ficam com device_id '' (dispositivo desconhecido / versão antiga da app).
+  CREATE TABLE usage_hourly_v3 (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hour INTEGER NOT NULL,
+    package_name TEXT NOT NULL,
+    net TEXT NOT NULL DEFAULT 'mobile',
+    device_id TEXT NOT NULL DEFAULT '',
+    sim INTEGER NOT NULL DEFAULT 0,
+    label TEXT NOT NULL,
+    fg_bytes INTEGER NOT NULL,
+    bg_bytes INTEGER NOT NULL,
+    PRIMARY KEY (user_id, hour, package_name, net, device_id)
+  );
+  INSERT INTO usage_hourly_v3 (user_id, hour, package_name, net, device_id, sim, label, fg_bytes, bg_bytes)
+    SELECT user_id, hour, package_name, net, '', sim, label, fg_bytes, bg_bytes FROM usage_hourly;
+  DROP TABLE usage_hourly;
+  ALTER TABLE usage_hourly_v3 RENAME TO usage_hourly;
+  CREATE INDEX usage_user_hour ON usage_hourly(user_id, hour);
+  CREATE INDEX usage_hour ON usage_hourly(hour);
+  CREATE TABLE usage_daily_v2 (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    package_name TEXT NOT NULL,
+    net TEXT NOT NULL DEFAULT 'mobile',
+    device_id TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL,
+    fg_bytes INTEGER NOT NULL,
+    bg_bytes INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day, package_name, net, device_id)
+  );
+  INSERT INTO usage_daily_v2 (user_id, day, package_name, net, device_id, label, fg_bytes, bg_bytes)
+    SELECT user_id, day, package_name, net, '', label, fg_bytes, bg_bytes FROM usage_daily;
+  DROP TABLE usage_daily;
+  ALTER TABLE usage_daily_v2 RENAME TO usage_daily;
   `,
 ];
 

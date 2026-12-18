@@ -20,6 +20,9 @@ export type Settings = {
   timeZone: string;
 };
 
+/** Alteração parcial das definições (PUT /v1/me/settings). */
+export type SettingsPatch = Partial<Omit<Settings, 'alerts'>> & { alerts?: Partial<Settings['alerts']> };
+
 export type Tokens = { accessToken: string; accessExpiresAt: number; refreshToken: string; refreshExpiresAt: number; sessionId: string };
 
 export type DataPackage = {
@@ -76,6 +79,8 @@ export type HistoryFilter = 'all' | 'active' | 'expired' | 'loss';
 export type RecordList = { records: PackageRecord[]; summary: Summary; counts: Record<HistoryFilter, number>; months: MonthSummary[] };
 export type RegisterMode = 'new' | 'accumulate' | 'replace';
 export type RecordSource = 'catalog' | 'sms' | 'share' | 'renew' | 'onboarding';
+/** Corpo de POST /v1/records. `chargedMt`: valor realmente cobrado (ex.: lido da SMS); substitui o preço do catálogo neste registo. */
+export type CreateRecordBody = { packageId: string; activatedAt: number; mode: RegisterMode; source: RecordSource; chargedMt?: number };
 
 export type Reconciliation = {
   reconciliation: { boughtGb: number; operatorUsedGb: number | null; deviceUsedGb: number | null; diffGb: number | null; diffPct: number | null; normal: boolean | null; costPerBoughtGb: number; costPerUsedGb: number | null; unusedGb: number; unusedMzn: number };
@@ -85,6 +90,8 @@ export type Reconciliation = {
 };
 
 export type NetKind = 'mobile' | 'wifi';
+/** `changed`: o servidor viu horas novas ou com valores diferentes (ausente em servidores antigos). */
+export type UsageUploadResult = { accepted: number; lastHour: number | null; changed?: boolean };
 export type UsageBucket = { hour: number; packageName: string; label: string; fgBytes: number; bgBytes: number; net?: NetKind; sim?: number };
 export type AppUsage = { packageName: string; label: string; fgGb: number; bgGb: number; gb: number; share: number; deltaPct: number | null };
 export type AppsUsage = { from: number; to: number; net?: NetKind | 'all'; totalGb: number; backgroundGb: number; apps: AppUsage[] };

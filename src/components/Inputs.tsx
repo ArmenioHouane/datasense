@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { PanResponder, Pressable, TextInput, View, type LayoutChangeEvent, type TextInputProps } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
+import { SHAPE } from '@/theme/tokens';
+import { haptics } from '@/utils/haptics';
 import { Text } from './Text';
 import { Icon } from './icons/Icon';
 
@@ -8,7 +10,7 @@ import { Icon } from './icons/Icon';
 export function SearchBar({ value, onChangeText, placeholder, testID, trailing }: { value: string; onChangeText: (t: string) => void; placeholder: string; testID?: string; trailing?: React.ReactNode }) {
   const { colors, fontFamily } = useTheme();
   return (
-    <View style={{ height: 56, borderRadius: 28, backgroundColor: colors.surfaceContainerHigh, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 18, paddingRight: 6, marginBottom: 16 }}>
+    <View style={{ height: 56, borderRadius: SHAPE.extraLarge, backgroundColor: colors.surfaceContainerHigh, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 18, paddingRight: 6, marginBottom: 16 }}>
       <Icon name="search" color="onSurfaceVariant" />
       <TextInput testID={testID} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.onSurfaceVariant} accessibilityLabel={placeholder} returnKeyType="search" style={{ flex: 1, fontSize: 16, letterSpacing: 0.5, color: colors.onSurface, fontFamily, paddingVertical: 0 }} />
       {value ? (
@@ -86,6 +88,7 @@ export function Slider({ value, min, max, step, onChange, onCommit, format = (v)
     return Math.round((min + k * (max - min)) / step) * step;
   };
   const emit = (v: number) => {
+    if (v !== last.current) haptics.tap();
     last.current = v;
     cb.current.onChange(v);
   };

@@ -241,6 +241,21 @@ test('insights, pacote ideal e perguntar usam os dados reais', async () => {
     assert.equal((await api.call('GET', '/v1/insights/ideal', { token })).body.need, null);
     assert.match((await api.call('POST', '/v1/ask', { token, body: { question: 'quanto comprar para 7 dias?' } })).body.text, /não tenho dados/);
 
+    // com pacotes ativos e algum consumo (< 7 dias, sem expirados), já estima necessidade e responde a gastos da semana
+    const pre = await api.call('POST', '/v1/records', { token, body: { packageId: 'm-semanal100', activatedAt: now - 2 * D, mode: 'new' } });
+    await api.call('POST', `/v1/records/${pre.body.record.id}/readings`, { token, body: { remainingGb: 2.5, source: 'manual' } });
+    const preNeed = await api.call('POST', '/v1/ask', { token, body: { question: 'Quanto para 7 dias?' } });
+    assert.equal(preNeed.body.intent, 'need');
+    assert.ok(preNeed.body.calc);
+    const preSpend = await api.call('POST', '/v1/ask', { token, body: { question: 'quanto gastei esta semana' } });
+    assert.equal(preSpend.body.intent, 'spend');
+    assert.match(preSpend.body.text, /100 MZN/);
+    assert.ok(preSpend.body.calc);
+    const preBal = await api.call('POST', '/v1/ask', { token, body: { question: 'qual é o meu saldo?' } });
+    assert.equal(preBal.body.intent, 'balance');
+    assert.ok(preBal.body.calc);
+    await api.call('DELETE', `/v1/records/${pre.body.record.id}`, { token });
+
     for (const k of [4, 3, 2, 1]) {
       const r = await api.call('POST', '/v1/records', { token, body: { packageId: 'v-semanal200', activatedAt: now - k * 7 * D - 3 * H, mode: 'new' } });
       await api.call('POST', `/v1/records/${r.body.record.id}/readings`, { token, body: { remainingGb: 2.6, source: 'ussd' } });

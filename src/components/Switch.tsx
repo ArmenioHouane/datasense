@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
+import { haptics } from '@/utils/haptics';
 import { Icon } from './icons/Icon';
 
 type Props = { value: boolean; onValueChange: (v: boolean) => void; accessibilityLabel?: string; testID?: string; disabled?: boolean };
@@ -16,7 +17,7 @@ export function Switch({ value, onValueChange, accessibilityLabel, testID, disab
   const size = a.interpolate({ inputRange: [0, 1], outputRange: [16, 24] });
   const top = a.interpolate({ inputRange: [0, 1], outputRange: [8, 4] });
   return (
-    <Pressable testID={testID} disabled={disabled} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: !!disabled }} accessibilityLabel={accessibilityLabel} onPress={() => onValueChange(!value)} hitSlop={8} style={[styles.track, value ? { backgroundColor: colors.primary } : { backgroundColor: colors.surfaceContainerHighest, borderWidth: 2, borderColor: colors.outline }, disabled && { opacity: 0.38 }]}>
+    <Pressable testID={testID} disabled={disabled} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: !!disabled }} accessibilityLabel={accessibilityLabel} onPress={() => { haptics.tap(); onValueChange(!value); }} hitSlop={8} style={[styles.track, value ? { backgroundColor: colors.primary } : { backgroundColor: colors.surfaceContainerHighest, borderWidth: 2, borderColor: colors.outline }, disabled && { opacity: 0.38 }]}>
       <Animated.View style={[styles.thumb, { left: value ? left : Animated.subtract(left, 2), top: value ? top : Animated.subtract(top, 2), width: size, height: size, backgroundColor: value ? colors.onPrimary : colors.outline }]}>
         {value ? <Icon name="check" size={16} color={colors.onPrimaryContainer} /> : null}
       </Animated.View>

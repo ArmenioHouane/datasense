@@ -28,10 +28,12 @@ internal class HourlyByApp(private val context: Context) {
     context.getSystemService(NetworkStatsManager::class.java)
       ?: throw IllegalStateException("NetworkStatsManager indisponível")
 
-  fun query(from: Long, to: Long, now: Long = System.currentTimeMillis()): List<Map<String, Any?>> {
+  /** `mobileOnly`: não consulta o Wi‑Fi (metade do trabalho) — para quem só usa o consumo móvel (resumo em 2.º plano). */
+  fun query(from: Long, to: Long, now: Long = System.currentTimeMillis(), mobileOnly: Boolean = false): List<Map<String, Any?>> {
     val timeline = SimTimeline(context)
     timeline.observe(now, Telephony(context).dataSimSlot())
-    return network(MOBILE, "mobile", from, to, now, timeline) + network(WIFI, "wifi", from, to, now, null)
+    val mobile = network(MOBILE, "mobile", from, to, now, timeline)
+    return if (mobileOnly) mobile else mobile + network(WIFI, "wifi", from, to, now, null)
   }
 
   /** Totais do aparelho no período (o que as Definições › Rede mostram), para conciliar com a soma por app. */

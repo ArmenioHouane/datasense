@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
+import { SHAPE } from '@/theme/tokens';
 import { Touchable } from './Touchable';
 import { Text } from './Text';
 import { Icon, type IconName } from './icons/Icon';
@@ -16,7 +17,7 @@ export function ConnectedButtonGroup<K extends string | number>({ options, value
         const on = o.key === value;
         const first = i === 0;
         const last = i === options.length - 1;
-        const r = on ? { borderRadius: 20 } : { borderTopLeftRadius: first ? 20 : 8, borderBottomLeftRadius: first ? 20 : 8, borderTopRightRadius: last ? 20 : 8, borderBottomRightRadius: last ? 20 : 8 };
+        const r = on ? { borderRadius: SHAPE.largeIncreased } : { borderTopLeftRadius: first ? SHAPE.largeIncreased : SHAPE.small, borderBottomLeftRadius: first ? SHAPE.largeIncreased : SHAPE.small, borderTopRightRadius: last ? SHAPE.largeIncreased : SHAPE.small, borderBottomRightRadius: last ? SHAPE.largeIncreased : SHAPE.small };
         return (
           <Touchable key={String(o.key)} testID={o.testID} accessibilityRole="tab" accessibilityLabel={o.label} accessibilityState={{ selected: on }} onPress={() => onChange(o.key)} style={[{ flex: 1, height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: on ? colors.primary : colors.surfaceContainer }, r]}>
             {o.icon ? <Icon name={o.icon} size={18} color={on ? colors.onPrimary : colors.onSurfaceVariant} /> : null}

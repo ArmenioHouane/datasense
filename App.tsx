@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -23,8 +23,10 @@ function Shell() {
   React.useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.background).catch(() => undefined);
   }, [colors.background]);
-  const base = dark ? DarkTheme : DefaultTheme;
-  const navTheme: NavTheme = { ...base, colors: { ...base.colors, primary: colors.primary, background: colors.background, card: colors.surfaceContainer, text: colors.onSurface, border: colors.outlineVariant, notification: colors.error } };
+  const navTheme = useMemo<NavTheme>(() => {
+    const base = dark ? DarkTheme : DefaultTheme;
+    return { ...base, colors: { ...base.colors, primary: colors.primary, background: colors.background, card: colors.surfaceContainer, text: colors.onSurface, border: colors.outlineVariant, notification: colors.error } };
+  }, [dark, colors]);
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar style={dark ? 'light' : 'dark'} />

@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { alpha } from '@/theme/colors';
+import { SHAPE } from '@/theme/tokens';
 import { Text } from './Text';
 import { Icon, type IconName } from './icons/Icon';
 
@@ -46,7 +47,7 @@ export function ChipRow({ children, style, selectedIndex }: { children: React.Re
     if (s && width.current) ref.current?.scrollTo({ x: Math.max(0, s.x + s.w / 2 - width.current / 2), animated: true });
   };
   return (
-    <ScrollView ref={ref} horizontal showsHorizontalScrollIndicator={false} onLayout={(e) => { width.current = e.nativeEvent.layout.width; reveal(selectedIndex); }} style={[{ marginHorizontal: -16, flexGrow: 0 }, style]} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
+    <ScrollView ref={ref} horizontal showsHorizontalScrollIndicator={false} fadingEdgeLength={24} onLayout={(e) => { width.current = e.nativeEvent.layout.width; reveal(selectedIndex); }} style={[{ marginHorizontal: -16, flexGrow: 0 }, style]} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
       {React.Children.toArray(children).map((c, i) => (
         <View key={i} onLayout={(e) => { spots.current[i] = { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width }; if (i === selectedIndex) reveal(i); }}>
           {c}
@@ -57,6 +58,6 @@ export function ChipRow({ children, style, selectedIndex }: { children: React.Re
 }
 
 const styles = StyleSheet.create({
-  chip: { height: 32, borderRadius: 8, borderWidth: 1, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
-  count: { borderRadius: 8, paddingHorizontal: 6, minWidth: 20, alignItems: 'center' },
+  chip: { height: 32, borderRadius: SHAPE.small, borderWidth: 1, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
+  count: { borderRadius: SHAPE.small, paddingHorizontal: 6, minWidth: 20, alignItems: 'center' },
 });

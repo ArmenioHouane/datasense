@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { executeTool, fit, MAX_RESULT_CHARS, parseProposal, parseSuggestedScreen, TOOL_LABELS, type ToolApi, type ToolEnv } from '../assistant/tools';
+import { executeTool, fit, MAX_RESULT_CHARS, parseProposal, parseSettingsProposal, parseSuggestedScreen, TOOL_LABELS, type ToolApi, type ToolEnv } from '../assistant/tools';
 import { assistantEnabled, runAssistant, MAX_TURNS, LIMIT_MESSAGE } from '../assistant/client';
 import type { AssistantCallbacks, AssistantRequest, AssistantResponse } from '../assistant/types';
 import { createSseParser, type SseEvent } from '../api/sse';
 import { streamAssistant, type AssistantStreamEvent } from '../api/assistantStream';
 import { ApiError } from '../api/client';
+import { askStoreKey, buildContextSummary, pickSuggestions, sanitizeStored, toStored } from '../assistant/local';
 import { getInstallId, isValidInstallId, newInstallId } from '../assistant/installId';
 
 const NOW = Date.UTC(2026, 11, 12, 10, 0, 0);
@@ -245,6 +246,131 @@ test('ciclo: open_screen → screens (sem repetidos, máx. 2, só do enum)', asy
   const r = await runAssistant({ call: async () => script.shift()!, question: 'q', context: ctx, tools: env() });
   assert.ok(r.kind === 'final');
   assert.deepEqual(r.screens, [{ screen: 'Usage', reason: 'ver consumo' }, { screen: 'SettingsAlerts' }]);
+});
+
+const months = [
+  { month: '2026-10', label: 'out 2026', count: 2, spent: 300, boughtGb: 10, usedGb: 8, lostGb: 2, lostMzn: 60, costPerUsedGb: 37.5 },
+  { month: '2026-12', label: 'dez 2026', count: 1, spent: 150, boughtGb: 5, usedGb: 4, lostGb: 1, lostMzn: 30, costPerUsedGb: 37.5 },
+  { month: '2026-11', label: 'nov 2026', count: 1, spent: 100, boughtGb: 4, usedGb: 4, lostGb: 0, lostMzn: 0, costPerUsedGb: 25 },
+];
+const spendApi = () => fakeApi({ records: { list: async () => ({ records: [{ ...rec(1, 'active'), costPerUsedGb: 12.5, chargedMt: 99.5 }, { ...rec(2), chargedMt: 0 }, rec(3)], summary: { count: 4, spent: 550, boughtGb: 19, usedGb: 16, lostGb: 3, lostMzn: 90.4 }, counts: {}, months }) } });
+
+test('tools: get_spending (total, meses recentes primeiro, custo por GB, preços)', async () => {
+  const r = await J('get_spending', { months: 2 }, env(spendApi(), { packagePrice: () => 200 }));
+  assert.equal(r.totalSpentMzn, 550);
+  assert.equal(r.lostMzn, 90);
+  assert.equal(r.costPerUsedGb, 34.38);
+  assert.deepEqual(r.months.map((m: { month: string }) => m.month), ['2026-12', '2026-11']);
+  assert.equal(r.recentPackages[0].priceMzn, 200);
+  assert.equal(r.recentPackages[0].costPerUsedGb, 12.5);
+  const h = await J('get_package_history', { limit: 2 }, env(spendApi(), { packagePrice: () => 200 }));
+  assert.equal(h.records[0].priceMzn, 200);
+  assert.equal(h.records[0].costPerUsedGb, 12.5);
+});
+
+test('tools: get_sms_charges só devolve números (chargedMt > 0)', async () => {
+  const r = await J('get_sms_charges', {}, env(spendApi()));
+  assert.equal(r.count, 1);
+  assert.equal(r.totalChargedMzn, 100);
+  assert.equal(r.charges[0].chargedMzn, 99.5);
+  assert.equal(JSON.stringify(r).includes('sms'), false);
+  assert.equal((await J('get_sms_charges', {})).count, 0);
+});
+
+test('tools: get_app_trend agrega janelas e encontra a app', async () => {
+  let n = 0;
+  const api = fakeApi({ usage: { apps: async () => { n++; return { totalGb: 1, backgroundGb: 0, apps: [{ packageName: 'com.whatsapp', label: 'WhatsApp', fgGb: 0, bgGb: 0.1, gb: n, share: 1, deltaPct: null }] }; }, overview: async () => ({}), heatmap: async () => ({}) } });
+  const r = await J('get_app_trend', { app: 'whats', days: 14 }, env(api));
+  assert.equal(r.found, true);
+  assert.equal(r.series.length, 7);
+  assert.equal(r.periodDays, 2);
+  assert.equal(r.trend.direction, 'up');
+  assert.equal((await J('get_app_trend', { app: '  ' })).error, 'INVALID_INPUT: app');
+  const none = await J('get_app_trend', { app: 'zzz', days: 7 }, env(fakeApi({ usage: { apps: async () => ({ totalGb: 0, backgroundGb: 0, apps: [] }), overview: async () => ({}), heatmap: async () => ({}) } })));
+  assert.equal(none.found, false);
+});
+
+test('tools: get_measurement_health e UNAVAILABLE', async () => {
+  assert.equal((await J('get_measurement_health', {})).error, 'UNAVAILABLE');
+  const ok = await J('get_measurement_health', {}, env(fakeApi(), { measurement: () => ({ usageAccess: true, backgroundActive: true, lastSyncAt: NOW - 3_600_000 }) }));
+  assert.equal(ok.healthy, true);
+  assert.equal(ok.hoursSinceLastSync, 1);
+  const bad = await J('get_measurement_health', {}, env(fakeApi(), { measurement: () => ({ usageAccess: false, backgroundActive: false, lastSyncAt: null, lastSyncFailed: true }) }));
+  assert.equal(bad.healthy, false);
+  assert.equal(bad.issues.length, 4);
+});
+
+test('tools: propose_alert e propose_quiet_hours só propõem e validam', async () => {
+  const a = await executeTool('propose_alert', { alert: 'night', enabled: true, lowBalancePct: 99 }, env());
+  assert.deepEqual(parseSettingsProposal(a), { kind: 'alert', alert: 'night', enabled: true, lowBalancePct: 50 });
+  assert.match((await J('propose_alert', { alert: 'xx', enabled: true })).error, /INVALID_INPUT/);
+  assert.match((await J('propose_alert', { alert: 'h3' })).error, /INVALID_INPUT/);
+  const q = await executeTool('propose_quiet_hours', { startHour: 22, endHour: 6 }, env());
+  assert.deepEqual(parseSettingsProposal(q), { kind: 'quiet', startHour: 22, endHour: 6 });
+  assert.match((await J('propose_quiet_hours', { startHour: 25, endHour: 6 })).error, /INVALID_INPUT/);
+  assert.match((await J('propose_quiet_hours', { startHour: 5, endHour: 5 })).error, /INVALID_INPUT/);
+  assert.equal(parseSettingsProposal('{"error":"x"}'), null);
+  for (const n of ['get_spending', 'get_app_trend', 'get_measurement_health', 'get_sms_charges', 'propose_alert', 'propose_quiet_hours']) assert.ok(TOOL_LABELS[n], n);
+});
+
+test('ciclo: tools de uma ronda correm em paralelo, resultados na ordem e propostas de definições', async () => {
+  const seen: AssistantRequest[] = [];
+  const events: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const api = fakeApi({
+    records: { list: async () => { events.push('start-list'); await gate; events.push('end-list'); return { records: [rec(1, 'active')] }; } },
+    usage: { apps: async () => ({}), heatmap: async () => ({}), overview: async () => { events.push('start-overview'); release(); return { mobile: { gb: 7, backgroundGb: 1, lastHour: null }, wifi: { gb: 3, backgroundGb: 0, lastHour: null }, sims: [] }; } },
+  });
+  const calls = [
+    { id: 'a', name: 'get_active_package', input: {} },
+    { id: 'b', name: 'get_usage_summary', input: { days: 7 } },
+    { id: 'c', name: 'propose_alert', input: { alert: 'weekly', enabled: false } },
+    { id: 'd', name: 'propose_quiet_hours', input: { startHour: 23, endHour: 7 } },
+    { id: 'e', name: 'propose_alert', input: { alert: 'weekly', enabled: false } },
+  ];
+  const script: AssistantResponse[] = [{ type: 'tool_use', assistantContent: [], calls }, final('Feito.')];
+  const tools: string[] = [];
+  const r = await runAssistant({ call: async (req) => { seen.push(JSON.parse(JSON.stringify(req))); return script.shift()!; }, question: 'q', context: ctx, tools: env(api), onTool: (n) => tools.push(n) });
+  assert.ok(r.kind === 'final');
+  assert.deepEqual(events, ['start-list', 'start-overview', 'end-list']); // a 2.ª começou antes de a 1.ª acabar
+  assert.deepEqual(tools, ['get_active_package', 'get_usage_summary', 'propose_alert', 'propose_quiet_hours', 'propose_alert']);
+  const res = seen[1]!.messages[2]!.content as { tool_use_id: string }[];
+  assert.deepEqual(res.map((x) => x.tool_use_id), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(r.settingsProposals, [{ kind: 'alert', alert: 'weekly', enabled: false }, { kind: 'quiet', startHour: 23, endHour: 7 }]);
+});
+
+test('local: resumo de contexto compacto, sem saldo nem SMS', () => {
+  const s = buildContextSummary({ now: Date.UTC(2026, 11, 12, 10, 5), timeZone: 'Africa/Maputo', activeName: 'Semanal 200', freeGb: 1.234, daysLeft: 2.5, todayMb: 512, usageAccess: true, backgroundActive: false, lastSyncAt: Date.UTC(2026, 11, 12, 8, 30) });
+  assert.match(s, /pacote ativo Semanal 200, 1,2 GB livres, expira em 2,5 dias/);
+  assert.match(s, /hoje 512 MB/);
+  assert.match(s, /2\.º plano parado/);
+  assert.match(s, /última sincronização às 10:30/);
+  assert.ok(s.length <= 320);
+  assert.match(buildContextSummary({ now: 0, timeZone: 'UTC' }), /sem pacote ativo; sem sincronização/);
+});
+
+test('local: sugestões dinâmicas', () => {
+  assert.equal(pickSuggestions({ hasActive: true, daysLeft: 1 })[0], 'Quando acaba o meu pacote?');
+  assert.equal(pickSuggestions({ hasActive: true, daysLeft: 5, freeGb: 4, totalGb: 5 })[0], 'Vou ter dados até ao fim?');
+  assert.equal(pickSuggestions({ hasActive: false })[0], 'Que pacote devo comprar?');
+  assert.ok(pickSuggestions({ hasActive: true, measurementIssue: true }).includes('A medição está a funcionar?'));
+  assert.ok(pickSuggestions({ hasActive: true }).length === 4);
+});
+
+test('local: conversa persistente (limites, versão, sem bolhas em curso)', () => {
+  const msgs = Array.from({ length: 70 }, (_, i) => ({ id: 'm' + i, me: i % 2 === 0, text: 'x' + i }));
+  const history = Array.from({ length: 20 }, (_, i) => ({ role: (i % 2 ? 'assistant' : 'user') as 'user' | 'assistant', content: 'h' + i }));
+  const st = toStored([{ id: 'w', me: false, text: 'Olá' }, ...msgs, { id: 'T', me: false, text: '', typing: true }, { id: 'R', me: false, text: 'erro', retry: 'q' }], history);
+  assert.equal(st.msgs.length, 50);
+  assert.equal(st.msgs[49]!.id, 'm69');
+  assert.equal(st.history.length, 12);
+  const back = sanitizeStored(JSON.parse(JSON.stringify(st)));
+  assert.deepEqual(back, st);
+  assert.equal(sanitizeStored({ ...st, v: 0 }), null);
+  assert.equal(sanitizeStored(null), null);
+  assert.deepEqual(sanitizeStored({ v: 1, msgs: [{ id: 1 }, { id: 'a', me: true, text: 'ok' }, 'x'], history: [{ role: 'system', content: 'z' }] }), { v: 1, msgs: [{ id: 'a', me: true, text: 'ok' }], history: [] });
+  assert.equal(askStoreKey('u1'), 'ds.ask.v1.u1');
 });
 
 /* ---------------- parser SSE ---------------- */

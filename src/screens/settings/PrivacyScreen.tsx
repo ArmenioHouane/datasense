@@ -1,10 +1,13 @@
 import { SmsToggleRow } from '../sms/SmsDetections';
 import '@/diagnostics';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Share, View } from 'react-native';
 import { BottomSheet, Button, Card, Dialog, ErrorState, Icon, LeadingIcon, ListGroup, ListItem, LoadingBlock, Scaffold, SectionHeader, Switch, Tag, Text, TextField, type IconName } from '@/components';
 import type { Session } from '@/api/types';
+import { loadConsent, saveConsent } from '@/assistant/consent';
+import { assistantEnabled } from '@/assistant/client';
+import { assistantReachable } from '@/rn/assistant';
 import { ago } from '@/domain/format';
 import { HAS_NATIVE, openBatteryOptimizationSettings, openExactAlarmSettings, openUsageAccessSettings, requestNotifications } from '@/native/device';
 import { api } from '@/rn/api';
@@ -39,7 +42,19 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
   const [exporting, setExporting] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [aiOn, setAiOn] = useState(false);
   const pendingWipe = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showAi = assistantEnabled() && assistantReachable();
+
+  useEffect(() => {
+    if (showAi) void loadConsent().then((c) => setAiOn(c === true));
+  }, [showAi]);
+
+  const toggleAi = async (v: boolean) => {
+    setAiOn(v);
+    await saveConsent(v).catch(() => undefined);
+    snackbar(v ? 'Assistente e perfil por IA ativados' : 'IA desativada · o Perguntar usa o modo local');
+  };
 
   const grant = async (k: keyof PermissionState) => {
     if (k === 'usage') return HAS_NATIVE ? openUsageAccessSettings() : dev.set({ simulated: { ...dev.simulated, usage: true } });
@@ -121,6 +136,7 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
         <ListItem testID="export" leading={<LeadingIcon name="download" />} title="Exportar histórico (CSV)" subtitle={exporting ? 'A preparar…' : 'Pacotes, consumo e custos'} chevron={false} onPress={exporting ? undefined : () => void exportCsv()} />
         <ListItem testID="backup" leading={<LeadingIcon name="download" />} title="Guardar cópia de segurança" subtitle={backingUp ? 'A preparar…' : 'Ficheiro JSON com pacotes, saldos e consumo diário'} chevron={false} onPress={backingUp ? undefined : () => void saveBackup()} />
         <ListItem testID="restore" leading={<LeadingIcon name="storage" />} title="Restaurar cópia" subtitle="Cola o conteúdo de uma cópia guardada; nada existente é apagado" onPress={() => setRestoreOpen(true)} />
+        {showAi ? <ListItem leading={<LeadingIcon name="spark" />} title="Assistente e perfil por IA" subtitle="Permite enviar resumos de pacotes e consumo (sem nome nem telefone) a modelos gratuitos de terceiros." trailing={<Switch testID="ai-consent" value={aiOn} onValueChange={(v) => void toggleAi(v)} accessibilityLabel="Assistente e perfil por IA" />} /> : null}
         <ListItem leading={<LeadingIcon name="hub" />} title="Partilhar estatísticas anónimas" subtitle="Envia apenas erros técnicos anónimos (área, mensagem curta, versão da app, plataforma e modelo). Nunca telefone, nome, SMS ou consumo. Desligado, nada sai do telemóvel." trailing={<Switch testID="share-stats" value={settings.shareAnonymousStats} onValueChange={(v) => void update({ shareAnonymousStats: v })} accessibilityLabel="Partilhar estatísticas anónimas" />} />
       </ListGroup>
       <SectionHeader title="Segurança" />

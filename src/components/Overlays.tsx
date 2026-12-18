@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
-import { MOTION } from '@/theme/tokens';
+import { MOTION, SHAPE } from '@/theme/tokens';
 import { Text } from './Text';
 import { Button } from './Button';
 import { Icon, type IconName } from './icons/Icon';
@@ -24,7 +24,7 @@ export function BottomSheet({ visible, onClose, children, testID }: SheetProps) 
     if (visible) {
       setMounted(true);
       drag.setValue(0);
-      Animated.parallel([Animated.timing(ty, { toValue: 0, duration: MOTION.sheetIn, easing: Easing.bezier(0.05, 0.7, 0.1, 1), useNativeDriver: true }), Animated.timing(scrim, { toValue: 1, duration: 250, useNativeDriver: true })]).start();
+      Animated.parallel([Animated.timing(ty, { toValue: 0, duration: MOTION.sheetIn, easing: Easing.bezier(0.05, 0.7, 0.1, 1), useNativeDriver: true }), Animated.timing(scrim, { toValue: 1, duration: MOTION.medium - 50, useNativeDriver: true })]).start();
     } else if (mounted) {
       Animated.parallel([Animated.timing(ty, { toValue: 1000, duration: MOTION.sheetOut, easing: Easing.bezier(0.3, 0, 0.8, 0.15), useNativeDriver: true }), Animated.timing(scrim, { toValue: 0, duration: MOTION.sheetOut, useNativeDriver: true })]).start(() => setMounted(false));
     }
@@ -49,7 +49,7 @@ export function BottomSheet({ visible, onClose, children, testID }: SheetProps) 
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: scrim }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Fechar" />
         </Animated.View>
-        <Animated.View testID={testID} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', backgroundColor: colors.surfaceContainerLow, borderTopLeftRadius: 28, borderTopRightRadius: 28, transform: [{ translateY: Animated.add(ty, drag) }] }}>
+        <Animated.View testID={testID} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', backgroundColor: colors.surfaceContainerLow, borderTopLeftRadius: SHAPE.extraLarge, borderTopRightRadius: SHAPE.extraLarge, transform: [{ translateY: Animated.add(ty, drag) }] }}>
           <View {...pan.panHandlers} style={{ paddingTop: 16, paddingBottom: 20, alignItems: 'center' }} accessibilityRole="adjustable" accessibilityLabel="Arrastar para fechar">
             <View style={{ width: 32, height: 4, borderRadius: 2, backgroundColor: colors.outline, opacity: 0.55 }} />
           </View>
@@ -73,8 +73,8 @@ export function Dialog({ visible, onClose, icon, title, body, children, actions 
   useEffect(() => {
     if (visible) {
       setMounted(true);
-      Animated.timing(a, { toValue: 1, duration: 380, easing: Easing.bezier(0.05, 0.7, 0.1, 1), useNativeDriver: true }).start();
-    } else if (mounted) Animated.timing(a, { toValue: 0, duration: 180, useNativeDriver: true }).start(() => setMounted(false));
+      Animated.timing(a, { toValue: 1, duration: MOTION.medium + 80, easing: Easing.bezier(0.05, 0.7, 0.1, 1), useNativeDriver: true }).start();
+    } else if (mounted) Animated.timing(a, { toValue: 0, duration: MOTION.short + 30, useNativeDriver: true }).start(() => setMounted(false));
   }, [visible, mounted, a]);
   if (!mounted) return null;
   return (
@@ -83,7 +83,7 @@ export function Dialog({ visible, onClose, icon, title, body, children, actions 
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
       <KeyboardAvoidingView behavior="padding" style={[StyleSheet.absoluteFill, { justifyContent: 'center', paddingHorizontal: 28 }]} pointerEvents="box-none">
-        <Animated.View style={{ backgroundColor: colors.surfaceContainerHigh, borderRadius: 28, padding: 24, opacity: a, transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }) }] }}>
+        <Animated.View style={{ backgroundColor: colors.surfaceContainerHigh, borderRadius: SHAPE.extraLarge, padding: 24, opacity: a, transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }) }] }}>
           {icon ? (
             <View style={{ alignItems: 'center', marginBottom: 16 }}>
               <Icon name={icon} color={iconTone === 'error' ? colors.error : colors.primary} filled />

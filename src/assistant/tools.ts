@@ -23,7 +23,32 @@ export type ToolEnv = {
   listPackages?: () => { packageId: string; name: string; priceMzn: number; gb: number; validityDays: number | null }[];
   /** Fuso do utilizador (dias de get_usage_by_day); por omissão UTC. */
   timeZone?: string;
+  /** Preço (MZN) de um pacote do catálogo (get_spending / get_package_history). */
+  packagePrice?: (id: string) => number | null;
+  /** Estado da medição neste telemóvel (get_measurement_health). Sem isto devolve UNAVAILABLE. */
+  measurement?: () => MeasurementState | null;
 };
+
+export type MeasurementState = {
+  /** Permissão de acesso ao uso das apps; null = desconhecido. */
+  usageAccess: boolean | null;
+  /** Medição em 2.º plano agendada/ativa; null = desconhecido. */
+  backgroundActive?: boolean | null;
+  /** Última sincronização do consumo (ms); null = nunca. */
+  lastSyncAt: number | null;
+  syncing?: boolean;
+  /** Última tentativa falhou. */
+  lastSyncFailed?: boolean;
+};
+
+export const ALERT_KINDS = ['h24', 'h3', 'suggest', 'pace', 'night', 'weekly', 'quiet', 'renew'] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+const isAlertKind = (v: unknown): v is AlertKind => typeof v === 'string' && (ALERT_KINDS as readonly string[]).includes(v);
+
+/** Propostas de definições: a UI mostra-as e o utilizador confirma. */
+export type SettingsProposal =
+  | { kind: 'alert'; alert: AlertKind; enabled: boolean; lowBalancePct?: number }
+  | { kind: 'quiet'; startHour: number; endHour: number };
 
 /** Ecrãs que o assistente pode sugerir (open_screen). */
 export const SCREENS = ['Packages', 'Usage', 'Insights', 'Behavior', 'Catalog', 'ActivationTime', 'SettingsAlerts', 'SettingsBackground', 'SettingsSim', 'SettingsPrivacy', 'Settings'] as const;
@@ -48,6 +73,12 @@ export const TOOL_LABELS: Record<string, string> = {
   get_package_forecast: 'a projeção do pacote',
   compare_periods: 'a comparação de períodos',
   get_habits: 'os teus hábitos de consumo',
+  get_spending: 'o gasto em pacotes',
+  get_app_trend: 'a evolução da app',
+  get_measurement_health: 'o estado da medição',
+  get_sms_charges: 'o custo cobrado',
+  propose_alert: 'a proposta de alerta',
+  propose_quiet_hours: 'a proposta de silêncio',
 };
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -82,6 +113,8 @@ export function fit(value: unknown, max = MAX_RESULT_CHARS): string {
 const rec = (e: ToolEnv, r: PackageRecord) => ({
   packageId: r.packageId,
   name: e.packageName?.(r.packageId) ?? undefined,
+  priceMzn: e.packagePrice?.(r.packageId) ?? undefined,
+  costPerUsedGb: typeof r.costPerUsedGb === 'number' ? r2(r.costPerUsedGb) : null,
   status: r.status,
   activatedAt: r.activatedAt,
   expiresAt: r.expiresAt,
@@ -160,6 +193,89 @@ async function run(name: string, input: Record<string, unknown>, e: ToolEnv): Pr
       const l = await e.api.records.list('all');
       const sorted = [...l.records].sort((x, y) => y.activatedAt - x.activatedAt);
       return { total: l.records.length, records: sorted.slice(0, limit).map((r) => rec(e, r)) };
+    }
+    case 'get_spending': {
+      const nMonths = intIn(input.months, 6, 1, 12);
+      const l = await e.api.records.list('all');
+      const sm = l.summary;
+      const months = [...(l.months ?? [])].sort((a, b) => String(b.month).localeCompare(String(a.month))).slice(0, nMonths).map((m) => ({ month: m.month, label: m.label, packages: m.count, spentMzn: Math.round(m.spent), boughtGb: r2(m.boughtGb), usedGb: r2(m.usedGb), lostMzn: Math.round(m.lostMzn), costPerUsedGb: m.costPerUsedGb === null ? null : r2(m.costPerUsedGb) }));
+      const recent = [...l.records].sort((x, y) => y.activatedAt - x.activatedAt).slice(0, 5).map((r) => ({ packageId: r.packageId, name: e.packageName?.(r.packageId) ?? undefined, priceMzn: e.packagePrice?.(r.packageId) ?? undefined, activatedAt: r.activatedAt, status: r.status, usedGb: r2(r.usedGb), lostMzn: Math.round(r.lostMzn), costPerUsedGb: typeof r.costPerUsedGb === 'number' ? r2(r.costPerUsedGb) : null }));
+      return {
+        totalSpentMzn: Math.round(sm.spent),
+        packages: sm.count,
+        boughtGb: r2(sm.boughtGb),
+        usedGb: r2(sm.usedGb),
+        lostGb: r2(sm.lostGb),
+        lostMzn: Math.round(sm.lostMzn),
+        costPerUsedGb: sm.usedGb > 0.001 ? r2(sm.spent / sm.usedGb) : null,
+        months,
+        recentPackages: recent,
+      };
+    }
+    case 'get_app_trend': {
+      const q = typeof input.app === 'string' ? input.app.trim().toLowerCase().slice(0, 60) : '';
+      if (!q) return { error: 'INVALID_INPUT: app' };
+      const days = intIn(input.days, 14, 1, 30);
+      const buckets = Math.min(days, 7);
+      const size = days / buckets;
+      const ranges = Array.from({ length: buckets }, (_, k) => ({ from: Math.round(now - (buckets - k) * size * DAY), to: Math.round(now - (buckets - k - 1) * size * DAY) }));
+      const rows = await inBatches(ranges, 4, async (r) => {
+        const u = await e.api.usage.apps(r.from, r.to, { net: 'mobile' });
+        const hit = u.apps.find((a) => String(a.label).toLowerCase() === q || String(a.packageName).toLowerCase() === q) ?? u.apps.find((a) => String(a.label).toLowerCase().includes(q) || String(a.packageName).toLowerCase().includes(q));
+        return { from: r.from, to: r.to, app: hit ? String(hit.label).slice(0, 40) : null, gb: hit ? r2(hit.gb) : 0, backgroundGb: hit ? r2(hit.bgGb) : 0 };
+      });
+      const found = rows.find((x) => x.app);
+      if (!found) return { app: q, days, found: false };
+      const half = Math.floor(rows.length / 2);
+      const early = rows.slice(0, half).reduce((a, x) => a + x.gb, 0);
+      const late = rows.slice(rows.length - half).reduce((a, x) => a + x.gb, 0);
+      return {
+        app: found.app,
+        days,
+        found: true,
+        periodDays: r1(size),
+        totalGb: r2(rows.reduce((a, x) => a + x.gb, 0)),
+        series: rows.map((x) => ({ from: x.from, gb: x.gb, backgroundGb: x.backgroundGb })),
+        trend: half >= 1 && early > 0.001 ? { changePct: r1(((late - early) / early) * 100), direction: late > early * 1.1 ? 'up' : late < early * 0.9 ? 'down' : 'flat' } : null,
+      };
+    }
+    case 'get_measurement_health': {
+      const m = e.measurement?.();
+      if (!m) return { error: 'UNAVAILABLE' };
+      const ageH = m.lastSyncAt ? Math.max(0, (now - m.lastSyncAt) / 3_600_000) : null;
+      const issues: string[] = [];
+      if (m.usageAccess === false) issues.push('Falta a permissão de acesso ao uso das apps.');
+      if (m.backgroundActive === false) issues.push('A medição em segundo plano não está ativa.');
+      if (m.lastSyncFailed) issues.push('A última sincronização falhou.');
+      if (ageH === null) issues.push('Ainda não há sincronização.');
+      else if (ageH > 24) issues.push('A última sincronização foi há mais de 24 h.');
+      return { usageAccess: m.usageAccess, backgroundActive: m.backgroundActive ?? null, syncing: !!m.syncing, lastSyncAt: m.lastSyncAt, hoursSinceLastSync: ageH === null ? null : r1(ageH), healthy: issues.length === 0, issues };
+    }
+    case 'get_sms_charges': {
+      // Só números já extraídos (chargedMt); nunca texto de SMS.
+      const limit = intIn(input.limit, 10, 1, 20);
+      const l = await e.api.records.list('all');
+      const rows = [...l.records]
+        .map((r) => ({ r, c: (r as { chargedMt?: number }).chargedMt }))
+        .filter((x): x is { r: PackageRecord; c: number } => typeof x.c === 'number' && Number.isFinite(x.c) && x.c > 0)
+        .sort((x, y) => y.r.activatedAt - x.r.activatedAt);
+      return {
+        count: rows.length,
+        totalChargedMzn: Math.round(rows.reduce((a, x) => a + x.c, 0)),
+        charges: rows.slice(0, limit).map(({ r, c }) => ({ packageId: r.packageId, name: e.packageName?.(r.packageId) ?? undefined, activatedAt: r.activatedAt, chargedMzn: r2(c), priceMzn: e.packagePrice?.(r.packageId) ?? undefined })),
+      };
+    }
+    case 'propose_alert': {
+      if (!isAlertKind(input.alert) || typeof input.enabled !== 'boolean') return { error: 'INVALID_INPUT: alert/enabled' };
+      const out: Record<string, unknown> = { proposedSetting: 'alert', alert: input.alert, enabled: input.enabled };
+      if (input.lowBalancePct !== undefined) out.lowBalancePct = intIn(input.lowBalancePct, 20, 5, 50);
+      return out;
+    }
+    case 'propose_quiet_hours': {
+      const ok = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 23;
+      if (!ok(input.startHour) || !ok(input.endHour)) return { error: 'INVALID_INPUT: startHour/endHour' };
+      if (input.startHour === input.endHour) return { error: 'INVALID_INPUT: horas iguais' };
+      return { proposedSetting: 'quiet', startHour: input.startHour, endHour: input.endHour };
     }
     case 'get_ideal_plan': {
       const p = await e.api.insights.ideal(e.operator as OperatorId);
@@ -292,6 +408,20 @@ export function parseProposal(resultJson: string): { packageId: string; activate
   try {
     const o = JSON.parse(resultJson) as { proposed?: boolean; packageId?: string; activatedAt?: number | null };
     return o.proposed === true && typeof o.packageId === 'string' ? { packageId: o.packageId, activatedAt: typeof o.activatedAt === 'number' ? o.activatedAt : null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resultado de propose_alert / propose_quiet_hours interpretado (null se inválido). */
+export function parseSettingsProposal(resultJson: string): SettingsProposal | null {
+  try {
+    const o = JSON.parse(resultJson) as Record<string, unknown>;
+    if (o.proposedSetting === 'alert' && isAlertKind(o.alert) && typeof o.enabled === 'boolean') {
+      return typeof o.lowBalancePct === 'number' ? { kind: 'alert', alert: o.alert, enabled: o.enabled, lowBalancePct: o.lowBalancePct } : { kind: 'alert', alert: o.alert, enabled: o.enabled };
+    }
+    if (o.proposedSetting === 'quiet' && typeof o.startHour === 'number' && typeof o.endHour === 'number') return { kind: 'quiet', startHour: o.startHour, endHour: o.endHour };
+    return null;
   } catch {
     return null;
   }

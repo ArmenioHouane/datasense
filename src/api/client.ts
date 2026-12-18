@@ -36,7 +36,7 @@ export type ClientOptions = {
   sleep?: (ms: number) => Promise<void>;
 };
 
-type Req = { method?: string; body?: unknown; query?: Record<string, string | number | undefined>; auth?: boolean; idempotencyKey?: string; signal?: AbortSignal; timeoutMs?: number; raw?: boolean; headers?: Record<string, string> };
+type Req = { method?: string; body?: unknown; query?: Record<string, string | number | undefined>; auth?: boolean; idempotencyKey?: string; signal?: AbortSignal; timeoutMs?: number; raw?: boolean; headers?: Record<string, string>; /** Chamado com a resposta (200 ou 304) antes de a consumir — para ler cabeçalhos como o ETag. */ onResponse?: (res: Response) => void };
 
 const SAFE = new Set(['GET', 'HEAD']);
 
@@ -137,8 +137,12 @@ export function createClient(o: ClientOptions) {
           if (!t) throw new ApiError(401, 'SESSION_EXPIRED', 'A sessão terminou. Inicia sessão novamente.');
           res = await once(path, r, t.accessToken);
         }
-        if (res.status === 204 || res.status === 304) return undefined as T;
+        if (res.status === 204 || res.status === 304) {
+          r.onResponse?.(res);
+          return undefined as T;
+        }
         if (!res.ok) throw await toError(res);
+        r.onResponse?.(res);
         if (r.raw) return (await res.text()) as T;
         try {
           return (await res.json()) as T;

@@ -4,12 +4,14 @@ import { View } from 'react-native';
 import { Button, Dialog, EmptyState, LeadingIcon, ListGroup, ListItem, Radio, Scaffold, SearchBar, SectionHeader, Text, Touchable, type IconName } from '@/components';
 import type { Settings } from '@/api/types';
 import { SEEDS } from '@/theme/colors';
+import { SHAPE } from '@/theme/tokens';
 import { useCatalogStore, operatorOf } from '@/store/catalog';
 import { useSessionStore } from '@/store/session';
 import { snackbar } from '@/store/snackbar';
 import type { RootScreenProps, RootStackParamList } from '@/navigation/types';
 import { EditProfileSheet } from '../home/EditProfileSheet';
 import { FeedbackSheet } from './sheets';
+import { HomeLayoutSheet } from '../home/HomeLayoutSheet';
 
 export const LANGUAGES: { id: Settings['language']; label: string }[] = [
   { id: 'pt-MZ', label: 'Português (Moçambique)' },
@@ -17,7 +19,7 @@ export const LANGUAGES: { id: Settings['language']; label: string }[] = [
   // Inglês e Xichangana só entram quando houver tradução real.
 ];
 
-type Entry = { icon: IconName; title: string; subtitle: string; keywords: string; to?: keyof RootStackParamList; action?: 'profile' | 'language' | 'units' | 'feedback' };
+type Entry = { icon: IconName; title: string; subtitle: string; keywords: string; to?: keyof RootStackParamList; action?: 'profile' | 'language' | 'units' | 'feedback' | 'home' };
 
 export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   const user = useSessionStore((s) => s.user)!;
@@ -29,6 +31,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   const [dlg, setDlg] = useState<null | 'language' | 'units'>(null);
   const [profile, setProfile] = useState(false);
   const [feedback, setFeedback] = useState(false);
+  const [homeLayout, setHomeLayout] = useState(false);
 
   const themeLabel = { light: 'claro', dark: 'escuro', system: 'do sistema' }[settings.theme];
   const alertsOn = Object.values(settings.alerts).filter(Boolean).length;
@@ -36,6 +39,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
     ['Conta', [{ icon: 'person', title: 'Perfil', subtitle: `${user.name} · ${user.phoneMasked}`, keywords: 'nome perfil conta email', action: 'profile' }, { icon: 'password', title: 'Segurança', subtitle: 'Palavra-passe e dispositivos com sessão', keywords: 'palavra-passe senha sessões dispositivos segurança', to: 'SettingsPrivacy' }]],
     ['Geral', [
       { icon: 'palette', title: 'Aparência', subtitle: `Tema ${themeLabel} · ${SEEDS[settings.seed].label}`, keywords: 'tema escuro claro cor aparência dark', to: 'SettingsAppearance' },
+      { icon: 'tune', title: 'Personalizar início', subtitle: 'Esconder e reordenar os cartões', keywords: 'início home cartões ordenar esconder personalizar', action: 'home' },
       { icon: 'language', title: 'Idioma', subtitle: (LANGUAGES.find((l) => l.id === settings.language) ?? LANGUAGES[0]!).label, keywords: 'idioma língua', action: 'language' },
       { icon: 'textFields', title: 'Unidades', subtitle: `${settings.unit === 'auto' ? 'Automático (MB/GB)' : 'Sempre MB'} · ${settings.decimals} casas decimais`, keywords: 'unidades mb gb decimais', action: 'units' },
     ]],
@@ -55,6 +59,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
     if (e.to) return navigation.navigate(e.to as 'Settings');
     if (e.action === 'profile') setProfile(true);
     else if (e.action === 'feedback') setFeedback(true);
+    else if (e.action === 'home') setHomeLayout(true);
     else if (e.action) setDlg(e.action);
   };
 
@@ -74,9 +79,10 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
       ))}
       <EditProfileSheet visible={profile} onClose={() => setProfile(false)} />
       <FeedbackSheet visible={feedback} onClose={() => setFeedback(false)} />
+      <HomeLayoutSheet visible={homeLayout} onClose={() => setHomeLayout(false)} />
       <Dialog visible={dlg === 'language'} onClose={() => setDlg(null)} title="Idioma" actions={[{ label: 'Fechar', onPress: () => setDlg(null) }]}>
         {LANGUAGES.map((l) => (
-          <Touchable key={l.id} testID={`lang-${l.id}`} accessibilityRole="radio" onPress={async () => { setDlg(null); if (await update({ language: l.id })) snackbar(l.id.startsWith('pt') ? 'Idioma atualizado' : 'Idioma guardado · a app está disponível em português'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 48, borderRadius: 12 }}>
+          <Touchable key={l.id} testID={`lang-${l.id}`} accessibilityRole="radio" onPress={async () => { setDlg(null); if (await update({ language: l.id })) snackbar(l.id.startsWith('pt') ? 'Idioma atualizado' : 'Idioma guardado · a app está disponível em português'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 48, borderRadius: SHAPE.medium }}>
             <Radio selected={settings.language === l.id} />
             <Text variant="bodyLarge">{l.label}</Text>
           </Touchable>
@@ -84,7 +90,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
       </Dialog>
       <Dialog visible={dlg === 'units'} onClose={() => setDlg(null)} title="Unidades" actions={[{ label: 'OK', onPress: () => setDlg(null) }]}>
         {([['auto', 'Automático', 'MB abaixo de 1 GB, GB acima'], ['mb', 'Sempre MB', 'Ex.: 2765 MB']] as const).map(([k, t, d]) => (
-          <Touchable key={k} testID={`unit-${k}`} accessibilityRole="radio" onPress={() => void update({ unit: k })} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, borderRadius: 12 }}>
+          <Touchable key={k} testID={`unit-${k}`} accessibilityRole="radio" onPress={() => void update({ unit: k })} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, borderRadius: SHAPE.medium }}>
             <Radio selected={settings.unit === k} />
             <View>
               <Text variant="bodyLarge">{t}</Text>

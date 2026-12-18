@@ -1,16 +1,15 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
-import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo, NativeSnapshot, NativeSmsNightlyStatus } from './DataSenseNative.types';
+import type { DataSenseNativeEvents, NativeDeviceTotals, NativeHourlyBucket, NativeSimCard, NativeSms, NativeUssdScreen, NativeAppInfo, NativeSnapshot, NativeSmsNightlyStatus, NativeOemInfo } from './DataSenseNative.types';
 
 declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> {
   hasUsageAccess(): boolean;
   openUsageAccessSettings(): void;
   openAppSettings(packageName: string): boolean;
-  getHourlyByApp(from: number, to: number): Promise<NativeHourlyBucket[]>;
+  getHourlyByApp(from: number, to: number, mobileOnly?: boolean): Promise<NativeHourlyBucket[]>;
   getDeviceTotals(from: number, to: number): Promise<NativeDeviceTotals>;
   getSimCards(): Promise<NativeSimCard[]>;
   getAppInfo(packages: string[]): Promise<Record<string, NativeAppInfo>>;
-  readSms(since: number, limit: number): Promise<NativeSms[]>;
-  sendUssd(code: string, subscriptionId: number | null): Promise<string>;
+  readSms(since: number, limit: number, senders?: string[]): Promise<NativeSms[]>;
   isUssdServiceEnabled(): boolean;
   openAccessibilitySettings(): void;
   ussdSessionStart(code: string, subscriptionId: number | null): Promise<NativeUssdScreen>;
@@ -30,6 +29,11 @@ declare class DataSenseNativeModule extends NativeModule<DataSenseNativeEvents> 
   isNetSpeedRunning(): boolean;
   getSnapshot(): NativeSnapshot | null;
   openBatterySettings(): boolean;
+  isIgnoringBatteryOptimizations(): boolean;
+  getOemInfo(): NativeOemInfo;
+  openAutoStartSettings(): 'oem' | 'generic' | 'none';
+  setLowBalanceWatch(remainingBytes: number, totalBytes: number, thresholdPct: number, baselineAt: number, expiresAt: number | null): void;
+  clearLowBalanceWatch(): void;
   getInitialSharedText(): string | null;
 }
 

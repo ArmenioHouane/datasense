@@ -6,7 +6,8 @@ export type ToolResultBlock = { type: 'tool_result'; tool_use_id: string; conten
 export type Block = TextBlock | ToolUseBlock | ToolResultBlock | { type: string; [k: string]: unknown };
 
 export type AssistantMessage = { role: 'user' | 'assistant'; content: string | Block[] };
-export type AssistantContext = { now: number; timeZone: string; operator: string };
+/** `summary`: resumo compacto (~300 caracteres) calculado no telemóvel; sem SMS nem saldo/crédito. */
+export type AssistantContext = { now: number; timeZone: string; operator: string; summary?: string };
 export type AssistantRequest = { messages: AssistantMessage[]; context: AssistantContext; /** true = resposta em SSE (o relay envia o texto à medida que chega). */ stream?: boolean };
 export type AssistantUsage = { inputTokens: number; outputTokens: number; cacheReadTokens: number };
 export type ToolCall = { id: string; name: string; input: unknown };

@@ -21,7 +21,6 @@ jest.mock('../../modules/datasense-native', () => {
       openAppSettings: jest.fn(async () => true),
       getHourlyByApp: jest.fn(async () => []),
       getSimCards: jest.fn(async () => []),
-      sendUssd: jest.fn(),
       getInitialSharedText: jest.fn(() => null),
       addListener: jest.fn(() => ({ remove: jest.fn() })),
     },

@@ -31,3 +31,6 @@ export type NativeSnapshot = {
 
 /** Última verificação diária de SMS (≈ 22:00): quantas SMS de pacote encontrou e se avisou. */
 export type NativeSmsNightlyStatus = { lastRunAt: number; lastCount: number; notified: boolean; lastError: string | null };
+
+/** Fabricante e se há um ecrã de arranque automático conhecido (xiaomi, transsion = Tecno/Infinix/itel, huawei, oppo, vivo, samsung, other). */
+export type NativeOemInfo = { manufacturer: string; family: 'xiaomi' | 'transsion' | 'huawei' | 'oppo' | 'vivo' | 'samsung' | 'other'; autoStartKnown: boolean };

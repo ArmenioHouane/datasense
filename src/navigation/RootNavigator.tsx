@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -58,6 +58,7 @@ export function RootNavigator() {
   const status = useSessionStore((s) => s.status);
   const userId = useSessionStore((s) => s.user?.id);
   const onboarded = useDeviceStore((s) => (userId ? s.onboardedUsers.includes(userId) : false));
+  const stackOptions = useMemo(() => ({ headerShown: false, animation: 'slide_from_right' as const, contentStyle: { backgroundColor: colors.background } }), [colors.background]);
   const register = (
     <Stack.Group screenOptions={{ animation: 'slide_from_bottom' }}>
       <Stack.Screen name="Catalog" component={CatalogScreen} />
@@ -65,7 +66,7 @@ export function RootNavigator() {
     </Stack.Group>
   );
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: colors.background } }}>
+    <Stack.Navigator screenOptions={stackOptions}>
       {status === 'loading' ? (
         <Stack.Screen name="Splash" component={SplashScreen} options={{ animation: 'fade' }} />
       ) : status === 'signedOut' ? (
@@ -88,7 +89,7 @@ export function RootNavigator() {
           <Stack.Screen name="AppDetail" component={AppDetailScreen} />
           <Stack.Screen name="Behavior" component={BehaviorScreen} />
           {register}
-          <Stack.Screen name="Account" component={AccountScreen} options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }} />
+          <Stack.Screen name="Account" component={AccountScreen} options={{ presentation: 'modal', animation: 'fade', contentStyle: { backgroundColor: colors.background } }} />
           <Stack.Group>
             <Stack.Screen name="Settings" component={SettingsScreen} />
             <Stack.Screen name="SettingsAppearance" component={AppearanceScreen} />

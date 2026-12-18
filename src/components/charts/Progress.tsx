@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, View, type LayoutChangeEvent } from 'react-native';
-import Svg, { Circle, ClipPath, Defs, G, Line, Path, Rect } from 'react-native-svg';
+import React, { useMemo, useState } from 'react';
+import { Animated, View, type LayoutChangeEvent } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { useTweenValue } from '@/utils/motion';
 import { useColor, type ColorProp } from '../useColor';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 /** Caminho polar + comprimento real (o react-native-svg não suporta pathLength de forma fiável). */
 function polar(c: number, f: (t: number) => number, a0: number, a1: number, step: number): { d: string; len: number } {
@@ -26,7 +28,11 @@ function polar(c: number, f: (t: number) => number, a0: number, a1: number, step
 
 type RingProps = { percent: number; size: number; stroke?: number; color?: ColorProp; track?: ColorProp; children?: React.ReactNode; animate?: boolean };
 
-/** Indicador circular ondulado (M3 Expressive). */
+/**
+ * Indicador circular ondulado (M3 Expressive).
+ * A onda completa e a pista são fixas; só a fração visível é animada (dasharray). Assim uma mudança de valor
+ * desliza do valor antigo para o novo (sem voltar a zero) e a entrada só acontece ao montar.
+ */
 export function WavyRing({ percent, size, stroke = 10, color = 'primary', track = 'secondaryContainer', children, animate = true }: RingProps) {
   const fg = useColor(color);
   const bg = useColor(track);
@@ -34,21 +40,34 @@ export function WavyRing({ percent, size, stroke = 10, color = 'primary', track 
   const c = size / 2;
   const r = c - stroke / 2 - 3;
   const amp = Math.max(1.6, stroke * 0.22);
-  const gap = ((stroke * 1.4) / r) * (180 / Math.PI);
-  const a1 = -90 + 360 * p;
-  const wave = useMemo(() => polar(c, (t) => r + amp * Math.sin(10 * t), -90, Math.max(-89, a1), 1.5), [c, r, amp, a1]);
-  const trackD = useMemo(() => (p < 1 ? polar(c, () => r, a1 + gap, 270 - gap, 2).d : ''), [c, r, a1, gap, p]);
-  const off = useRef(new Animated.Value(animate ? 1 : 0)).current;
-  useEffect(() => {
-    if (!animate) return;
-    off.setValue(1);
-    Animated.timing(off, { toValue: 0, duration: 1200, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: false }).start();
-  }, [animate, off, percent]);
+  const wave = useMemo(() => polar(c, (t) => r + amp * Math.sin(10 * t), -90, 269, 1.5), [c, r, amp]);
+  const ring = useMemo(() => polar(c, () => r, -90, 269.99, 2), [c, r]);
+  const gapLen = stroke * 1.4;
+  const trackFull = Math.max(0.01, ring.len - 2 * gapLen);
+  const kEnd = Math.max(0.05, trackFull / ring.len);
+  const prog = useTweenValue(p, { duration: animate ? 800 : 0, enterFrom: animate ? 0 : undefined });
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
       <Svg width={size} height={size} style={{ position: 'absolute' }}>
-        {trackD ? <Path d={trackD} stroke={bg} strokeWidth={stroke} strokeLinecap="round" fill="none" /> : null}
-        {p > 0 ? <AnimatedPath d={wave.d} stroke={fg} strokeWidth={stroke} strokeLinecap="round" fill="none" strokeDasharray={`${wave.len} ${wave.len}`} strokeDashoffset={off.interpolate({ inputRange: [0, 1], outputRange: [0, wave.len] })} /> : null}
+        <AnimatedPath
+          d={ring.d}
+          stroke={bg}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          fill="none"
+          opacity={prog.interpolate({ inputRange: [0, kEnd - 0.02, kEnd], outputRange: [1, 1, 0], extrapolate: 'clamp' })}
+          strokeDasharray={prog.interpolate({ inputRange: [0, kEnd], outputRange: [`${trackFull} ${ring.len * 2}`, `0.01 ${ring.len * 2}`], extrapolate: 'clamp' }) as unknown as string}
+          strokeDashoffset={prog.interpolate({ inputRange: [0, kEnd], outputRange: [-gapLen, -gapLen - trackFull], extrapolate: 'clamp' }) as unknown as number}
+        />
+        <AnimatedPath
+          d={wave.d}
+          stroke={fg}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          fill="none"
+          opacity={prog.interpolate({ inputRange: [0, 0.004], outputRange: [0, 1], extrapolate: 'clamp' })}
+          strokeDasharray={prog.interpolate({ inputRange: [0, 1], outputRange: [`0.01 ${wave.len * 2}`, `${wave.len} ${wave.len * 2}`] }) as unknown as string}
+        />
       </Svg>
       <View style={{ alignItems: 'center', justifyContent: 'center' }}>{children}</View>
     </View>
@@ -57,7 +76,11 @@ export function WavyRing({ percent, size, stroke = 10, color = 'primary', track 
 
 type BarProps = { percent: number; wavy?: boolean; color?: ColorProp; track?: ColorProp; height?: number };
 
-/** Barra de progresso linear M3 (plana ou ondulada) com “stop indicator”. */
+/**
+ * Barra de progresso linear M3 (plana ou ondulada) com «stop indicator».
+ * Sem clipPath nem estado por frame: o preenchimento e a pista são traços SVG com dasharray animado,
+ * por isso funcionam em qualquer percentagem (incl. ~98 %) e deslizam do valor antigo para o novo.
+ */
 export function LinearProgress({ percent, wavy, color = 'primary', track = 'secondaryContainer', height = 14 }: BarProps) {
   const fg = useColor(color);
   const bg = useColor(track);
@@ -65,46 +88,55 @@ export function LinearProgress({ percent, wavy, color = 'primary', track = 'seco
   const p = Math.max(0, Math.min(100, percent)) / 100;
   const sw = wavy ? 4 : 6;
   const y = height / 2;
-  const x1 = Math.max(sw, w * p);
-  // O preenchimento cresce por estado (o clipPath animado não repinta no Android e a barra ficava vazia).
-  const grow = useRef(new Animated.Value(0)).current;
-  const [cur, setCur] = useState(0);
-  useEffect(() => {
-    if (!w) return;
-    if (process.env.NODE_ENV === 'test') {
-      setCur(x1);
-      return undefined;
+  const prog = useTweenValue(p, { duration: 700, enterFrom: 0 });
+  const geo = useMemo(() => {
+    if (w <= sw * 3) return null;
+    const x0 = sw / 2;
+    const x1 = w - sw / 2;
+    const flatLen = x1 - x0;
+    let fill = `M${x0} ${y}L${x1} ${y}`;
+    let fillLen = flatLen;
+    if (wavy) {
+      fill = '';
+      fillLen = 0;
+      let px = 0;
+      let py = 0;
+      for (let x = x0; x <= x1 + 0.5; x += 1) {
+        const yy = y + 3 * Math.sin((x / 20) * 2 * Math.PI);
+        if (fill) fillLen += Math.hypot(x - px, yy - py);
+        fill += (fill ? 'L' : 'M') + x + ' ' + yy.toFixed(2);
+        px = x;
+        py = yy;
+      }
     }
-    const id = grow.addListener(({ value }) => setCur(value));
-    grow.setValue(0);
-    Animated.timing(grow, { toValue: x1, duration: 700, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: false }).start(() => setCur(x1));
-    return () => {
-      grow.removeListener(id);
-      grow.stopAnimation();
-    };
-  }, [x1, w, grow]);
-  const wavePath = useMemo(() => {
-    let d = '';
-    for (let x = sw / 2; x <= x1 + 22; x += 1) d += (d ? 'L' : 'M') + x + ' ' + (y + 3 * Math.sin((x / 20) * 2 * Math.PI)).toFixed(2);
-    return d;
-  }, [x1, sw, y]);
-  const id = useMemo(() => 'c' + Math.random().toString(36).slice(2, 8), []);
+    // Pista: traço plano desenhado da direita para a esquerda (começa sempre no fim da barra).
+    const gapLen = sw + 4;
+    const kEnd = Math.max(0.05, (flatLen - gapLen) / flatLen);
+    return { fill, fillLen, rail: `M${x1} ${y}L${x0} ${y}`, flatLen, gapLen, kEnd, cx: x1 };
+  }, [w, sw, y, wavy]);
   return (
     <View style={{ height }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
-      {w > 0 ? (
+      {geo ? (
         <Svg width={w} height={height}>
-          <Defs>
-            <ClipPath id={id}>
-              <Rect x={0} y={0} height={height} width={cur} />
-            </ClipPath>
-          </Defs>
-          {p > 0 ? <G clipPath={`url(#${id})`}>{wavy ? <Path d={wavePath} stroke={fg} strokeWidth={sw} strokeLinecap="round" fill="none" /> : <Line x1={sw / 2} y1={y} x2={x1 - sw / 2} y2={y} stroke={fg} strokeWidth={sw} strokeLinecap="round" />}</G> : null}
-          {p < 1 ? (
-            <>
-              <Line x1={p > 0 ? x1 + sw / 2 + 4 : sw / 2} y1={y} x2={w - sw / 2} y2={y} stroke={bg} strokeWidth={sw} strokeLinecap="round" />
-              <Circle cx={w - sw / 2} cy={y} r={2} fill={fg} />
-            </>
-          ) : null}
+          <AnimatedPath
+            d={geo.rail}
+            stroke={bg}
+            strokeWidth={sw}
+            strokeLinecap="round"
+            fill="none"
+            opacity={prog.interpolate({ inputRange: [0, geo.kEnd - 0.01, geo.kEnd], outputRange: [1, 1, 0], extrapolate: 'clamp' })}
+            strokeDasharray={prog.interpolate({ inputRange: [0, geo.kEnd], outputRange: [`${geo.flatLen - geo.gapLen} ${w * 2}`, `0.01 ${w * 2}`], extrapolate: 'clamp' }) as unknown as string}
+          />
+          <AnimatedCircle cx={geo.cx} cy={y} r={2} fill={fg} opacity={prog.interpolate({ inputRange: [0, geo.kEnd - 0.01, geo.kEnd], outputRange: [1, 1, 0], extrapolate: 'clamp' })} />
+          <AnimatedPath
+            d={geo.fill}
+            stroke={fg}
+            strokeWidth={sw}
+            strokeLinecap="round"
+            fill="none"
+            opacity={prog.interpolate({ inputRange: [0, 0.004], outputRange: [0, 1], extrapolate: 'clamp' })}
+            strokeDasharray={prog.interpolate({ inputRange: [0, 1], outputRange: [`0.01 ${geo.fillLen * 2}`, `${geo.fillLen} ${geo.fillLen * 2}`] }) as unknown as string}
+          />
         </Svg>
       ) : null}
     </View>

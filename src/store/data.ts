@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { ApiError } from '../api/client';
-import type { HistoryFilter, MonthSummary, PackageRecord, RecordSource, RegisterMode } from '../api/types';
+import type { CreateRecordBody, HistoryFilter, MonthSummary, PackageRecord } from '../api/types';
 import { optimisticRecord, uid, type OutboxOp } from '../sync/outbox';
 import { syncUsage } from '../sync/usageSync';
 import { api, outbox } from '../rn/api';
 import { outboxStorage, readJson, usageCursor, writeJson } from '../rn/storage';
+import { getApiUrl, isLocalUrl } from '../rn/server';
+import { getInstallId, INSTALL_ID_KEY } from '../assistant/installId';
 import { hasUsageAccess, usageSource } from '../native/device';
 import { pkgMap, useCatalogStore } from './catalog';
 import { snackbar } from './snackbar';
@@ -13,7 +15,15 @@ import { reportError } from '../diagnostics/log';
 
 const isOffline = (e: unknown) => e instanceof ApiError && (e.kind === 'network' || e.kind === 'timeout' || (e.kind === 'server' && e.status >= 502));
 
-type Cached = { records: PackageRecord[]; months: MonthSummary[]; at: number };
+type Cached = { records: PackageRecord[]; months: MonthSummary[]; at: number; etag?: string };
+
+/** ETag da última lista de registos recebida (pedido condicional: 304 = nada mudou, não regrava nada). */
+let recordsEtag: string | null = null;
+/** Id estável desta instalação (partilhado com o assistente): o servidor soma o consumo de vários telemóveis. */
+let deviceIdPromise: Promise<string> | null = null;
+const deviceId = () => (deviceIdPromise ??= getInstallId({ read: () => readJson<string>(INSTALL_ID_KEY), write: (v) => writeJson(INSTALL_ID_KEY, v) }));
+/** No modo local a API corre na própria app (SQLite síncrono): lotes pequenos deixam a interface respirar. */
+const usageChunk = () => (isLocalUrl(getApiUrl()) ? 250 : 2000);
 
 type S = {
   records: PackageRecord[];
@@ -35,10 +45,11 @@ type S = {
   hydrate: () => Promise<void>;
   refresh: () => Promise<void>;
   /** `key`: chave de idempotência estável (ex.: SMS) — repetir nunca duplica. */
-  register: (b: { packageId: string; activatedAt: number; mode: RegisterMode; source: RecordSource }, key?: string) => Promise<{ id: string; queued: boolean; replaced: string[] }>;
+  register: (b: CreateRecordBody, key?: string) => Promise<{ id: string; queued: boolean; replaced: string[] }>;
   remove: (id: string) => Promise<{ queued: boolean }>;
   addReading: (id: string, remainingGb: number, source: 'ussd' | 'sms' | 'manual') => Promise<{ queued: boolean }>;
-  flush: () => Promise<void>;
+  /** Envia a fila; devolve quantas operações continuam pendentes. */
+  flush: () => Promise<number>;
   syncUsage: () => Promise<number>;
   reset: () => void;
 };
@@ -48,24 +59,37 @@ const empty = { records: [], months: [], loaded: false, loading: false, error: n
 export const useDataStore = create<S>()((set, get) => {
   const bump = () => set((s) => ({ version: s.version + 1 }));
   const loadOps = async () => set({ pendingOps: await outboxStorage.load() });
-  outbox.subscribe(() => void loadOps());
+  // A fila notifica com o conteúdo atual: não é preciso reler o AsyncStorage a cada gravação.
+  outbox.subscribe((_n, ops) => set({ pendingOps: ops }));
 
   return {
     ...empty,
     hydrate: async () => {
       const c = await readJson<Cached>('ds.records.v1');
-      if (c && !get().loaded) set({ records: c.records, months: c.months, syncedAt: c.at, loaded: true });
+      if (c && !get().loaded) {
+        recordsEtag = c.etag ?? null;
+        set({ records: c.records, months: c.months, syncedAt: c.at, loaded: true });
+      }
       await loadOps();
     },
     refresh: async () => {
       if (get().loading) return;
       set({ loading: true, error: null });
       try {
-        const r = await api.records.list('all');
+        const known = get().loaded ? recordsEtag : null;
+        const { data: r, etag } = await api.records.listConditional('all', known);
         const at = Date.now();
-        set({ records: r.records, months: r.months, loaded: true, offline: false, syncedAt: at });
-        await writeJson('ds.records.v1', { records: r.records, months: r.months, at } satisfies Cached);
-        bump();
+        if (!r) {
+          // 304: nada mudou — não substitui o estado, não regrava o JSON e não recarrega os ecrãs.
+          set({ loaded: true, offline: false, syncedAt: at });
+        } else {
+          recordsEtag = etag;
+          set({ records: r.records, months: r.months, loaded: true, offline: false, syncedAt: at });
+          await writeJson('ds.records.v1', { records: r.records, months: r.months, at, ...(etag ? { etag } : {}) } satisfies Cached);
+          bump();
+        }
+        // A rede voltou (este pedido passou): envia o que ficou na fila sem esperar pelo próximo intervalo.
+        if (get().pendingOps.length && !get().syncing) void get().flush();
       } catch (e) {
         const err = e instanceof ApiError ? e : new ApiError(0, 'UNEXPECTED', 'Algo correu mal.');
         set({ error: err, offline: isOffline(e) });
@@ -120,7 +144,8 @@ export const useDataStore = create<S>()((set, get) => {
       }
     },
     flush: async () => {
-      if (get().syncing || !(await outbox.size())) return;
+      if (get().syncing) return get().pendingOps.length;
+      if (!(await outbox.size())) return 0;
       set({ syncing: true });
       try {
         const r = await outbox.flush();
@@ -130,6 +155,7 @@ export const useDataStore = create<S>()((set, get) => {
           await get().refresh();
         }
         if (r.remaining) set({ offline: true });
+        return r.remaining;
       } finally {
         set({ syncing: false });
       }
@@ -138,10 +164,10 @@ export const useDataStore = create<S>()((set, get) => {
       if (!usageSource || get().usageSyncing || !(await hasUsageAccess())) return 0;
       set({ usageSyncing: true });
       try {
-        const r = await syncUsage(api, usageSource, usageCursor);
+        const r = await syncUsage(api, usageSource, usageCursor, Date.now(), { deviceId: await deviceId(), chunk: usageChunk() });
         set({ usageSyncedAt: Date.now(), usageError: null });
-        // Os ecrãs de consumo recarregam sempre que chegam medições novas ou revistas.
-        if (r.sent) bump();
+        // Os ecrãs de consumo só recarregam quando houve medições novas ou revistas (não a cada reenvio das últimas horas).
+        if (r.changed) bump();
         return r.sent;
       } catch (e) {
         // Sem rede é normal (a próxima tentativa recupera); qualquer outro erro fica visível para diagnóstico.
@@ -154,7 +180,10 @@ export const useDataStore = create<S>()((set, get) => {
         set({ usageSyncing: false });
       }
     },
-    reset: () => set({ ...empty }),
+    reset: () => {
+      recordsEtag = null;
+      set({ ...empty });
+    },
   };
 });
 

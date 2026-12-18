@@ -13,6 +13,9 @@ export const assistantRelayUrl = () => (process.env.EXPO_PUBLIC_ASSISTANT_URL ??
 /** Modo local sem relay configurado → o assistente fica indisponível (usa o “Perguntar” clássico). */
 export const assistantReachable = () => directKey() !== '' || !isLocalUrl(getApiUrl()) || assistantRelayUrl() !== '';
 
+/** Há um relay utilizável: API remota (não local) ou EXPO_PUBLIC_ASSISTANT_URL. O relay é preferido à chave embutida. */
+export const relayAvailable = () => !isLocalUrl(getApiUrl()) || assistantRelayUrl() !== '';
+
 export const installId = () => getInstallId({ read: () => readJson<string>(INSTALL_ID_KEY), write: (v) => writeJson(INSTALL_ID_KEY, v) });
 
 /** `fetch` com corpo em stream: `expo/fetch` no telemóvel; em último caso, o global. */
@@ -27,8 +30,8 @@ async function streamingFetch(): Promise<typeof fetch> {
 
 /** Chamada ao relay com streaming; devolve a resposta terminal (final | tool_use). */
 export async function assistantCall(req: AssistantRequest, signal: AbortSignal, cb: AssistantCallbacks = {}): Promise<AssistantResponse> {
-  // Chave embutida na app: fala directo com o fornecedor, sem relay.
-  if (directKey()) return directAssistantCall(req, signal, cb);
+  // Relay preferido; a chave embutida (extraível do APK) só serve quando não há relay (dev/demo).
+  if (directKey() && !relayAvailable()) return directAssistantCall(req, signal, cb);
   const local = isLocalUrl(getApiUrl());
   const base = local ? assistantRelayUrl() : client.baseUrl();
   let out = null as AssistantResponse | null;

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, View, type LayoutChangeEvent } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
+import { SHAPE } from '@/theme/tokens';
+import { pulseSequence, useLoop, useReducedMotion } from '@/utils/motion';
 import { Text } from '../Text';
 import { Icon } from '../icons/Icon';
 
@@ -26,7 +28,6 @@ type Props = {
   tooltip?: string | null;
 };
 
-const PEAK_FLAME = '#FF8A1F';
 const LABEL_W = 22;
 const GAP = 2;
 
@@ -39,15 +40,16 @@ export function Heatmap({ cells, peak, todayRow, nowCell, saving, selected, onSe
   const fade = useRef(new Animated.Value(0)).current;
   // O foguinho do pico «respira» algumas vezes e fica quieto: dá vida ao mapa sem distrair.
   const pulse = useRef(new Animated.Value(0)).current;
+  useLoop(pulse, () => pulseSequence(pulse, 0, 1, 900), { iterations: 4 });
+  const reduced = useReducedMotion();
   useEffect(() => {
-    const a = Animated.loop(Animated.sequence([Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }), Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true })]), { iterations: 4 });
-    a.start();
-    return () => a.stop();
-  }, [pulse]);
-  useEffect(() => {
+    if (reduced) {
+      fade.setValue(1);
+      return;
+    }
     fade.setValue(0);
     Animated.timing(fade, { toValue: 1, duration: 450, useNativeDriver: true }).start();
-  }, [cells, fade]);
+  }, [cells, fade, reduced]);
   return (
     <View onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} accessibilityLabel="Mapa de horas: consumo por dia e hora">
       {cell > 0 ? (
@@ -69,7 +71,7 @@ export function Heatmap({ cells, peak, todayRow, nowCell, saving, selected, onSe
                   <Pressable key={h} onPress={() => onSelect(d, h)} hitSlop={1} accessibilityLabel={`${HEAT_DAYS_LONG[d]} ${h}h`} style={{ width: cell, height: cell, marginLeft: h ? GAP : 0, borderRadius: Math.max(2, cell * 0.22), backgroundColor: heat[heatLevel(v)], alignItems: 'center', justifyContent: 'center', borderWidth: isSel || isNow ? 2 : 0, borderColor: isSel ? colors.tertiary : colors.primary, transform: isSel ? [{ scale: 1.18 }] : undefined, zIndex: isSel ? 2 : 0 }}>
                     {isPeak ? (
                       <Animated.View style={{ transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.15] }) }] }}>
-                        <Icon name="flame" size={Math.max(10, cell * 0.95)} color={PEAK_FLAME} filled />
+                        <Icon name="flame" size={Math.max(10, cell * 0.95)} color={colors.flame} filled />
                       </Animated.View>
                     ) : isSaving ? (
                       <Icon name="flame" size={Math.max(10, cell * 0.95)} color={colors.success} filled />
@@ -80,7 +82,7 @@ export function Heatmap({ cells, peak, todayRow, nowCell, saving, selected, onSe
             </View>
           ))}
           {selected && tooltip ? (
-            <View pointerEvents="none" style={{ position: 'absolute', top: 16 + selected.day * (rowH + GAP) + GAP + (rowH - cell) / 2 - 30, left: Math.min(Math.max(LABEL_W + selected.hour * (cell + GAP) + cell / 2 - 36, 0), w - 72), width: 72, alignItems: 'center', backgroundColor: colors.inverseSurface, borderRadius: 4, paddingVertical: 4 }}>
+            <View pointerEvents="none" style={{ position: 'absolute', top: 16 + selected.day * (rowH + GAP) + GAP + (rowH - cell) / 2 - 30, left: Math.min(Math.max(LABEL_W + selected.hour * (cell + GAP) + cell / 2 - 36, 0), w - 72), width: 72, alignItems: 'center', backgroundColor: colors.inverseSurface, borderRadius: SHAPE.extraSmall, paddingVertical: 4 }}>
               <Text variant="bodySmall" color="inverseOnSurface" tabular>{tooltip}</Text>
             </View>
           ) : null}

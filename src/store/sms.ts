@@ -6,7 +6,7 @@ import { cancelSmsNightly, HAS_NATIVE, markSmsScanned, readInbox, requestSmsPerm
 import { logEvent, reportError } from '../diagnostics';
 import { callSmsAssist } from '../rn/smsAssist';
 import { parseAiFields, syntheticInbox } from '../sms/assist';
-import { buildDetections, findUnrecognized, type Detection, type Unrecognized } from '../sms/detect';
+import { buildDetections, findUnrecognized, type AnalysisCache, type Detection, type Unrecognized } from '../sms/detect';
 import { useCatalogStore, pkgMap } from './catalog';
 import { useDataStore } from './data';
 import { useSessionStore } from './session';
@@ -51,6 +51,28 @@ type S = {
 };
 
 const MAX_HANDLED = 500;
+
+/** Resolve quando o store de dados deixa de estar a carregar (ou ao fim de 10 s, para nunca prender a leitura). */
+function whenDataIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    let unsub: () => void = () => undefined;
+    const timer = setTimeout(() => {
+      unsub();
+      resolve();
+    }, 10_000);
+    unsub = useDataStore.subscribe((s) => {
+      if (s.loading) return;
+      clearTimeout(timer);
+      unsub();
+      resolve();
+    });
+    if (!useDataStore.getState().loading) {
+      clearTimeout(timer);
+      unsub();
+      resolve();
+    }
+  });
+}
 
 export const useSmsStore = create<S>()(
   persist(
@@ -136,13 +158,17 @@ export const useSmsStore = create<S>()(
           if (!HAS_NATIVE || !st.enabled || st.scanning || !catalog || !user) return 0;
           set({ scanning: true, error: null });
           try {
-            // Sem os registos do servidor não dá para saber o que já está registado: carrega primeiro.
-            for (let i = 0; i < 50 && useDataStore.getState().loading; i++) await new Promise((r) => setTimeout(r, 200));
+            // Sem os registos do servidor não dá para saber o que já está registado: espera pelo carregamento em curso
+            // (subscrição, sem polling) ou faz ele próprio o refresh.
+            if (useDataStore.getState().loading) await whenDataIdle();
             if (!useDataStore.getState().loaded) await useDataStore.getState().refresh();
             if (!useDataStore.getState().loaded) return 0;
             const now = Date.now();
-            const inbox = await readInbox(now - 30 * 86_400_000, 400);
-            const opts = { handled: new Set(get().handled), operator: user.operator, now };
+            const knownSenders = catalog.operators.flatMap((o) => o.smsSenders);
+            // O filtro por remetente de operadora é feito no nativo: mensagens pessoais nunca chegam aqui.
+            const inbox = await readInbox(now - 30 * 86_400_000, 400, knownSenders);
+            // Uma só análise por SMS: a cache é partilhada por buildDetections e findUnrecognized.
+            const opts = { handled: new Set(get().handled), operator: user.operator, now, cache: new Map() as AnalysisCache };
             const detections = buildDetections(inbox, catalog, useDataStore.getState().records, opts);
             const unrecognized = findUnrecognized(inbox, catalog, detections, opts);
             set({ detections, unrecognized, lastScanAt: now, permission: 'granted' });
@@ -151,7 +177,7 @@ export const useSmsStore = create<S>()(
             logEvent('info', 'sms', `leitura: ${inbox.length} SMS · ${detections.length} por confirmar · ${unrecognized.length} não percebidas${senders ? ` (${senders})` : ''}`);
             // A verificação diária das 22h só conta o que chegar depois desta leitura.
             markSmsScanned(now);
-            scheduleSmsNightly(catalog.operators.flatMap((o) => o.smsSenders));
+            scheduleSmsNightly(knownSenders);
             return detections.length;
           } catch (e) {
             const code = (e as { code?: string } | null)?.code;
@@ -174,7 +200,7 @@ export const useSmsStore = create<S>()(
               const catalog = useCatalogStore.getState().catalog;
               const p = catalog ? pkgMap(catalog).get(packageId) : null;
               // Chave de idempotência = a própria SMS: confirmar duas vezes (ou noutro telemóvel) não duplica.
-              const r = await data.register({ packageId, activatedAt: Math.min(d.activatedAt, Date.now()), mode: 'accumulate', source: 'sms' }, d.key);
+              const r = await data.register({ packageId, activatedAt: Math.min(d.activatedAt, Date.now()), mode: 'accumulate', source: 'sms', ...(d.chargedMt != null ? { chargedMt: d.chargedMt } : {}) }, d.key);
               markHandled(d.key);
               if (!r.queued) celebrate('Pacote registado', `${p?.name ?? 'Pacote'} · lido da SMS da operadora`);
               snackbar(r.queued ? 'Sem ligação: será enviado quando a rede voltar' : `${p?.name ?? 'Pacote'} registado a partir da SMS`, {

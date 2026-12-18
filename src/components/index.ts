@@ -21,4 +21,6 @@ export * from './charts/ExpressiveShape';
 export * from './charts/Progress';
 export * from './charts/Charts';
 export * from './charts/Heatmap';
+export * from './charts/TrendChart';
+export * from './AnimatedNumber';
 export * from './useColor';

@@ -44,7 +44,7 @@ export function IdealPackageSheet({ visible, onClose }: { visible: boolean; onCl
       ) : res.error ? (
         <View style={{ marginTop: 18 }}><ErrorState message={res.error.message} offline={res.error.kind === 'network'} onRetry={() => void res.reload()} /></View>
       ) : !need || !opts.length ? (
-        <View style={{ marginTop: 18 }}><EmptyState testID="ideal-empty" icon="stats" title="Poucos dados ainda" body="Precisamos de pelo menos um pacote terminado ou 7 dias de medições para recomendar." /></View>
+        <View style={{ marginTop: 18 }}><EmptyState testID="ideal-empty" icon="stats" title="Poucos dados ainda" body="Regista um pacote com algum consumo ou aguarda as primeiras medições do telemóvel para recomendar." /></View>
       ) : (
         <>
           <ListGroup style={{ marginTop: 18 }}>

@@ -9,7 +9,7 @@ import { loadConfig, type Config } from '../src/config.ts';
 import { openDb } from '../src/db.ts';
 import { startServer } from '../src/server.ts';
 import { createLlmClient, LlmError, type LlmClient, type LlmEvent, type LlmRequest } from '../src/assistant/llm.ts';
-import { TOOL_NAMES, OPENAI_TOOLS } from '../src/assistant/prompt.ts';
+import { TOOL_NAMES, OPENAI_TOOLS, SYSTEM_PROMPT, contextText } from '../src/assistant/prompt.ts';
 import { parseSmsAssist } from '../src/routes/assistant.ts';
 
 const M1 = 'deepseek-v4.1-flash:free';
@@ -101,7 +101,7 @@ test('assistente: validação do pedido (400)', async () => {
       { messages: [{ role: 'user', content: [{ type: 'image', source: {} }] }], context },
       { messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'x'.repeat(8 * 1024 + 1) }] }], context },
       { messages: Array.from({ length: 41 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: 'a' })), context },
-      { messages: [{ role: 'user', content: 'a'.repeat(61 * 1024) }], context },
+      { messages: [{ role: 'user', content: 'a'.repeat(201 * 1024) }], context },
       { messages: [{ role: 'user', content: 'oi' }], context: { now: 'x', timeZone: 'Africa/Maputo', operator: 'v' } },
       { ...q(), stream: 'sim' },
     ];
@@ -111,8 +111,8 @@ test('assistente: validação do pedido (400)', async () => {
 });
 
 test('assistente: tools novas e nomes exportados', () => {
-  assert.equal(TOOL_NAMES.length, 14);
-  assert.equal(OPENAI_TOOLS.length, 14);
+  assert.equal(TOOL_NAMES.length, 20);
+  assert.equal(OPENAI_TOOLS.length, 20);
   const names = (OPENAI_TOOLS as any[]).map((t) => t.function.name);
   assert.deepEqual(names, [...TOOL_NAMES]);
   const open = (OPENAI_TOOLS as any[]).find((t) => t.function.name === 'open_screen').function.parameters;
@@ -136,9 +136,9 @@ test('assistente: não-stream tool_use -> tool_result -> final, com conversão O
     assert.deepEqual(r1.body.usage, { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 });
     const p = t.reqs[0]!;
     assert.equal(p.model, M1);
-    assert.equal(p.maxTokens, 3072);
+    assert.equal(p.maxTokens, 6144);
     assert.equal(p.stream, true);
-    assert.equal(p.tools.length, 14);
+    assert.equal(p.tools.length, 20);
     assert.equal(p.messages[0]!.role, 'system');
     assert.match((p.messages[0] as any).content, /Contexto da app/);
     assert.deepEqual(p.messages[1], { role: 'user', content: 'Quanto gastei esta semana?' });
@@ -475,4 +475,20 @@ test('sms/assist: só aceita o objeto esperado e limpa valores absurdos', () => 
   assert.equal(parseSmsAssist('{isto não é json}'), null);
   const weird = parseSmsAssist('{"kind":"hack","packageName":"  ","volumeMb":-5,"priceMt":"20","validityDays":99999,"remainingMb":1e12}');
   assert.deepEqual(weird, { kind: 'other', packageName: null, volumeMb: null, bonusMb: null, priceMt: null, validityDays: null, validityHours: null, remainingMb: null });
+});
+
+test('assistente: tools de custo/alertas e prompt sem saldo nem SMS', () => {
+  for (const n of ['get_spending', 'get_app_trend', 'get_measurement_health', 'get_sms_charges', 'propose_alert', 'propose_quiet_hours']) assert.ok((TOOL_NAMES as readonly string[]).includes(n), n);
+  assert.match(SYSTEM_PROMPT, /get_spending/);
+  assert.match(SYSTEM_PROMPT, /saldo, crédito ou airtime/);
+  assert.match(SYSTEM_PROMPT, /NUNCA leias nem comentes mensagens\/SMS/);
+});
+
+test('assistente: contextText junta o resumo numa linha e limita-o', () => {
+  const base = { now: Date.UTC(2026, 11, 12, 10), timeZone: 'Africa/Maputo', operator: 'vodacom' };
+  assert.doesNotMatch(contextText(base), /Resumo/);
+  const t = contextText({ ...base, summary: 'Pacote X\nlivres 2 GB' + 'a'.repeat(900) });
+  assert.match(t, /Resumo: Pacote X livres 2 GB/);
+  assert.ok(!t.includes('\n'));
+  assert.ok(t.length < 700);
 });

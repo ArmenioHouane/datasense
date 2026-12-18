@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
-import { BarChart, Card, ChipRow, ConnectedButtonGroup, EmptyState, ErrorState, FilterChip, Grid2, HEAT_DAYS_LONG, HeatLegend, Heatmap, Icon, IconButton, LoadingBlock, Scaffold, Tag, Text, Tile, type IconName } from '@/components';
+import { SHAPE } from '@/theme/tokens';
+import { BarChart, HOUR_AXIS, HOUR_TICKS, Card, ChipRow, ConnectedButtonGroup, EmptyState, ErrorState, FilterChip, Grid2, HEAT_DAYS_LONG, HeatLegend, Heatmap, Icon, IconButton, LoadingBlock, Scaffold, Tag, Text, Tile, type IconName } from '@/components';
 import type { AppsUsage, Heatmap as HeatmapData } from '@/api/types';
 import { fmt, startOfDay, DAY } from '@/domain/format';
 import { api } from '@/rn/api';
@@ -101,7 +102,7 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
                 {saving ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}><Icon name="flame" size={14} color="success" filled /><Text variant="bodySmall" color="onSurfaceVariant">poupança</Text></View> : null}
               </View>
             </View>
-            <View style={{ marginTop: 12, padding: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, minHeight: 44 }} accessibilityLiveRegion="polite">
+            <View style={{ marginTop: 12, padding: 10, paddingHorizontal: 12, borderRadius: SHAPE.medium, backgroundColor: colors.surfaceContainer, minHeight: 44 }} accessibilityLiveRegion="polite">
               {detail ? (
                 <>
                   <Text variant="bodyMedium" emphasized>{detail.title}</Text>
@@ -119,7 +120,7 @@ export function BehaviorScreen({ navigation }: RootScreenProps<'Behavior'>) {
           <Card>
             <Text variant="titleMedium">Total por hora</Text>
             <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginBottom: 12 }}>Pico às {peakHour}h</Text>
-            <BarChart values={cur.hourTotals.map((v) => Math.max(v, max * 0.02))} height={72} gap={3} highlight={peakHour} labels={['0h', '6h', '12h', '18h', '23h']} />
+            <BarChart values={cur.hourTotals.map((v) => Math.max(v, max * 0.02))} height={72} gap={3} highlight={peakHour} labels={HOUR_AXIS.labels} labelAt={HOUR_AXIS.at} tooltipLabels={HOUR_TICKS} tooltipValues={cur.hourTotals} format={(v) => `${fmt(v)} MB`} />
           </Card>
           <Grid2>
             {stats.map((s) => (
