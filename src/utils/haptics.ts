@@ -14,7 +14,7 @@ let loading: Promise<void> | null = null;
 export function loadHaptics(): Promise<void> {
   if (!loading) {
     loading = readJson<boolean>(KEY)
-      .then((v) => useHapticsStore.setState({ enabled: v !== false, loaded: true }))
+      .then((v) => { if (!useHapticsStore.getState().loaded) useHapticsStore.setState({ enabled: v !== false, loaded: true }); })
       .catch(() => useHapticsStore.setState({ loaded: true }));
   }
   return loading;

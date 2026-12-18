@@ -190,7 +190,8 @@ test('Insights, pacote ideal e Perguntar respondem com os dados da conta', async
   expect(screen.getByTestId('ideal-result')).toHaveTextContent(/Poupas ~\d+ MZN\/mês/);
   fireEvent.press(screen.getByTestId('ideal-close'));
   fireEvent.press(screen.getByTestId('tab-Ask'));
-  fireEvent.press(await screen.findByTestId('sug-1'));
+  fireEvent.changeText(await screen.findByTestId('ask-input'), 'Pacotes expirados');
+  fireEvent.press(screen.getByTestId('send'));
   await waitForText(/Deixaste expirar/, 8000);
   expect(screen.getByTestId('answer-calc')).toHaveTextContent('2,60 + 2,60 + 2,60 = 7,80 GB');
 });

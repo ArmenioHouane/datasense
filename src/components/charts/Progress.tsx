@@ -47,7 +47,7 @@ export function WavyRing({ percent, size, stroke = 10, color = 'primary', track 
   const kEnd = Math.max(0.05, trackFull / ring.len);
   const prog = useTweenValue(p, { duration: animate ? 800 : 0, enterFrom: animate ? 0 : undefined });
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
       <Svg width={size} height={size} style={{ position: 'absolute' }}>
         <AnimatedPath
           d={ring.d}
@@ -115,7 +115,7 @@ export function LinearProgress({ percent, wavy, color = 'primary', track = 'seco
     return { fill, fillLen, rail: `M${x1} ${y}L${x0} ${y}`, flatLen, gapLen, kEnd, cx: x1 };
   }, [w, sw, y, wavy]);
   return (
-    <View style={{ height }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
+    <View style={{ height }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}>
       {geo ? (
         <Svg width={w} height={height}>
           <AnimatedPath
