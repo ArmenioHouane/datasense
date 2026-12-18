@@ -247,7 +247,7 @@ export function BarChart({ values, max, height = 80, gap = 6, highlight, dimLast
 
   const tipLabel = (i: number) => tooltipLabels?.[i] ?? (labels && labels.length === n ? labels[i] : undefined);
   const real = (i: number) => tooltipValues?.[i] ?? values[i] ?? 0;
-  const top = values.length ? values.reduce((b, v, i) => (real(i) > real(b) ? i : b), 0) : 0;
+  const top = values.length ? values.reduce((b, _v, i) => (real(i) > real(b) ? i : b), 0) : 0;
   const summary = accessibilityLabel ?? (n ? `Gráfico de barras com ${n} valores. Máximo: ${format(real(top))}${tipLabel(top) ? ` em ${tipLabel(top)}` : ''}` : 'Gráfico de barras sem dados');
   const cx = sel != null && w ? ((sel + 0.5) / n) * w : 0;
   const perBar = !!labels && labels.length === n && !labelAt;
@@ -255,7 +255,7 @@ export function BarChart({ values, max, height = 80, gap = 6, highlight, dimLast
   return (
     <View style={[style, interactive ? { paddingTop: TIP_H } : null]} accessible accessibilityRole="image" accessibilityLabel={summary}>
       <View style={{ height, flexDirection: 'row', alignItems: 'flex-end', gap }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
-        {values.map((v, i) => {
+        {values.map((_v, i) => {
           const bg = i === highlight ? colors.tertiary : dimLast && i === n - 1 ? colors.surfaceContainerHigh : resolve(barColor);
           const rad = n > 12 ? SHAPE.extraSmall : SHAPE.small;
           return <Animated.View key={i} style={{ flex: 1, height: hs.current[i]!, backgroundColor: bg, opacity: sel == null || sel === i ? 1 : 0.45, borderTopLeftRadius: rad, borderTopRightRadius: rad, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 }} />;
