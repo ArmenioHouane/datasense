@@ -9,7 +9,7 @@ import { appTotals, ask, estimateNeed, heatmap, idealPlans, insights } from '../
 import { getUser } from './me.ts';
 import { readSettings } from './settings.ts';
 import { loadRows, loadViews } from './records.ts';
-import { hourlyRows, maybePurgeOldUsage, recordUsage, usageRowsAuto, type UsageItem } from '../usage.ts';
+import { hourlyRows, localDay, maybePurgeOldUsage, recordUsage, usageRowsAuto, type UsageItem } from '../usage.ts';
 
 const tzOf = (db: DB, userId: string) => readSettings(getUser(db, userId).settings).timeZone;
 
@@ -138,6 +138,42 @@ export function dataRoutes(r: Router, db: DB, cfg: Config) {
         sims: sims.map((x) => ({ sim: x.sim, gb: x.b / GB })),
       },
     };
+  });
+
+  /** Totais por dia local (móvel e Wi-Fi) nos últimos N dias numa única consulta (evita N+1 no assistente). */
+  r.add('GET', '/v1/usage/daily', (c) => {
+    const raw = Number(c.query.get('days') ?? 7);
+    const days = Number.isFinite(raw) ? Math.min(30, Math.max(1, Math.trunc(raw))) : 7;
+    const now = cfg.now();
+    const tz = tzOf(db, c.userId!);
+    const GB = 1024 ** 3;
+    const dayKeys: string[] = [];
+    const seen = new Set<string>();
+    for (let k = days - 1; k >= 0; k--) {
+      const key = localDay(now - k * DAY, tz);
+      if (!seen.has(key)) {
+        seen.add(key);
+        dayKeys.push(key);
+      }
+    }
+    const mobileMap = new Map<string, number>();
+    const wifiMap = new Map<string, number>();
+    const from = now - (days + 1) * DAY;
+    for (const x of usageRowsAuto(db, c.userId!, from, now, tz, 'mobile')) {
+      const k = localDay(x.hour, tz);
+      if (seen.has(k)) mobileMap.set(k, (mobileMap.get(k) ?? 0) + (x.fg_bytes + x.bg_bytes) / GB);
+    }
+    for (const x of usageRowsAuto(db, c.userId!, from, now, tz, 'wifi')) {
+      const k = localDay(x.hour, tz);
+      if (seen.has(k)) wifiMap.set(k, (wifiMap.get(k) ?? 0) + (x.fg_bytes + x.bg_bytes) / GB);
+    }
+    const byDay = dayKeys.map((day) => ({
+      day,
+      mobileGb: Math.round((mobileMap.get(day) ?? 0) * 100) / 100,
+      wifiGb: Math.round((wifiMap.get(day) ?? 0) * 100) / 100,
+    }));
+    const totalMobileGb = Math.round(byDay.reduce((a, x) => a + x.mobileGb, 0) * 100) / 100;
+    return { body: { days, timeZone: tz, totalMobileGb, byDay } };
   });
 
   r.add('GET', '/v1/usage/heatmap', (c) => {

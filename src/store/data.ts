@@ -50,7 +50,7 @@ type S = {
   addReading: (id: string, remainingGb: number, source: 'ussd' | 'sms' | 'manual') => Promise<{ queued: boolean }>;
   /** Envia a fila; devolve quantas operações continuam pendentes. */
   flush: () => Promise<number>;
-  syncUsage: () => Promise<number>;
+  syncUsage: (force?: boolean) => Promise<number>;
   reset: () => void;
 };
 
@@ -160,8 +160,11 @@ export const useDataStore = create<S>()((set, get) => {
         set({ syncing: false });
       }
     },
-    syncUsage: async () => {
-      if (!usageSource || get().usageSyncing || !(await hasUsageAccess())) return 0;
+    syncUsage: async (force = false) => {
+      const st = get();
+      if (!usageSource || st.usageSyncing) return 0;
+      if (!force && !st.usageError && st.usageSyncedAt !== null && Date.now() - st.usageSyncedAt < 30_000) return 0;
+      if (!(await hasUsageAccess())) return 0;
       set({ usageSyncing: true });
       try {
         const r = await syncUsage(api, usageSource, usageCursor, Date.now(), { deviceId: await deviceId(), chunk: usageChunk() });

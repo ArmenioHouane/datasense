@@ -117,23 +117,27 @@ export function ensureDaily(db: DB, userId: string, tz: string): void {
   const meta = db.prepare('SELECT tz FROM usage_daily_meta WHERE user_id = ?').get(userId) as { tz: string } | undefined;
   if (meta?.tz === tz) return;
   tx(db, () => {
-    const min = db.prepare('SELECT MIN(hour) AS h FROM usage_hourly WHERE user_id = ?').get(userId) as { h: number | null };
-    if (min.h != null) {
+    const span = db.prepare('SELECT MIN(hour) AS minH, MAX(hour) AS maxH FROM usage_hourly WHERE user_id = ?').get(userId) as { minH: number | null; maxH: number | null };
+    if (span.minH != null && span.maxH != null) {
       // Dias anteriores às horas guardadas (já expiradas) ficam como estão.
-      db.prepare('DELETE FROM usage_daily WHERE user_id = ? AND day >= ?').run(userId, localDay(min.h, tz));
+      db.prepare('DELETE FROM usage_daily WHERE user_id = ? AND day >= ?').run(userId, localDay(span.minH, tz));
       const acc = new Map<string, { day: string; pkg: string; net: string; device: string; label: string; fg: number; bg: number }>();
       const days = new Map<number, string>();
-      const rows = db.prepare('SELECT hour, package_name, net, device_id, label, fg_bytes, bg_bytes FROM usage_hourly WHERE user_id = ? ORDER BY hour').iterate(userId) as Iterable<{ hour: number; package_name: string; net: string; device_id: string; label: string; fg_bytes: number; bg_bytes: number }>;
-      for (const r of rows) {
-        let day = days.get(r.hour);
-        if (day === undefined) {
-          day = localDay(r.hour, tz);
-          days.set(r.hour, day);
+      const windowMs = 14 * DAY;
+      const chunkStmt = db.prepare('SELECT hour, package_name, net, device_id, label, fg_bytes, bg_bytes FROM usage_hourly WHERE user_id = ? AND hour >= ? AND hour < ? ORDER BY hour');
+      for (let w = span.minH; w <= span.maxH; w += windowMs) {
+        const rows = chunkStmt.all(userId, w, w + windowMs) as { hour: number; package_name: string; net: string; device_id: string; label: string; fg_bytes: number; bg_bytes: number }[];
+        for (const r of rows) {
+          let day = days.get(r.hour);
+          if (day === undefined) {
+            day = localDay(r.hour, tz);
+            days.set(r.hour, day);
+          }
+          const k = `${day}|${r.package_name}|${r.net}|${r.device_id}`;
+          const a = acc.get(k);
+          if (a) (a.fg += r.fg_bytes, a.bg += r.bg_bytes, (a.label = r.label));
+          else acc.set(k, { day, pkg: r.package_name, net: r.net, device: r.device_id, label: r.label, fg: r.fg_bytes, bg: r.bg_bytes });
         }
-        const k = `${day}|${r.package_name}|${r.net}|${r.device_id}`;
-        const a = acc.get(k);
-        if (a) (a.fg += r.fg_bytes, a.bg += r.bg_bytes, (a.label = r.label));
-        else acc.set(k, { day, pkg: r.package_name, net: r.net, device: r.device_id, label: r.label, fg: r.fg_bytes, bg: r.bg_bytes });
       }
       const ins = db.prepare('INSERT OR REPLACE INTO usage_daily (user_id, day, package_name, net, device_id, label, fg_bytes, bg_bytes) VALUES (?,?,?,?,?,?,?,?)');
       for (const a of acc.values()) ins.run(userId, a.day, a.pkg, a.net, a.device, a.label, a.fg, a.bg);

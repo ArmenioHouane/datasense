@@ -17,6 +17,8 @@ export type Config = {
   assistantAnon: boolean;
   assistantAnonIpDailyLimit: number;
   assistantGlobalDailyLimit: number;
+  /** Token opcional para ler GET /v1/diagnostics/recent (vazio = desativado). */
+  diagnosticsToken?: string;
   env: 'production' | 'development' | 'test';
   /** Relógio injetável (testes). */
   now: () => number;
@@ -59,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     assistantAnon: env.ASSISTANT_ANON === '1' || env.ASSISTANT_ANON === 'true',
     assistantAnonIpDailyLimit: int(env.ASSISTANT_ANON_IP_DAILY_LIMIT, 600),
     assistantGlobalDailyLimit: int(env.ASSISTANT_GLOBAL_DAILY_LIMIT, 50000),
+    diagnosticsToken: (env.DIAGNOSTICS_TOKEN ?? '').trim(),
     env: mode,
     now: () => Date.now(),
     ...overrides,

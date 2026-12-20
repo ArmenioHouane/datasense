@@ -15,6 +15,7 @@ import { useAction, useResource } from '@/rn/resource';
 import { useDataStore } from '@/store/data';
 import { useDeviceStore } from '@/store/device';
 import { useSessionStore } from '@/store/session';
+import { useSmsStore } from '@/store/sms';
 import { snackbar } from '@/store/snackbar';
 import type { RootScreenProps } from '@/navigation/types';
 import { usePermissionState, type PermissionState } from '../onboarding/usePermissionState';
@@ -33,6 +34,8 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
   const dataRefresh = useDataStore((s) => s.refresh);
   const settings = useSessionStore((s) => s.settings)!;
   const update = useSessionStore((s) => s.updateSettings);
+  const smsAiConsent = useSmsStore((s) => s.aiConsent);
+  const setSmsAiConsent = useSmsStore((s) => s.setAiConsent);
   const logout = useSessionStore((s) => s.logout);
   const reset = useDataStore((s) => s.reset);
   const sessions = useResource<{ sessions: Session[] }>(() => api.me.sessions(), []);
@@ -137,6 +140,7 @@ export function PrivacyScreen(_: RootScreenProps<'SettingsPrivacy'>) {
         <ListItem testID="backup" leading={<LeadingIcon name="download" />} title="Guardar cópia de segurança" subtitle={backingUp ? 'A preparar…' : 'Ficheiro JSON com pacotes, saldos e consumo diário'} chevron={false} onPress={backingUp ? undefined : () => void saveBackup()} />
         <ListItem testID="restore" leading={<LeadingIcon name="storage" />} title="Restaurar cópia" subtitle="Cola o conteúdo de uma cópia guardada; nada existente é apagado" onPress={() => setRestoreOpen(true)} />
         {showAi ? <ListItem leading={<LeadingIcon name="spark" />} title="Assistente e perfil por IA" subtitle="Permite enviar resumos de pacotes e consumo (sem nome nem telefone) a modelos gratuitos de terceiros." trailing={<Switch testID="ai-consent" value={aiOn} onValueChange={(v) => void toggleAi(v)} accessibilityLabel="Assistente e perfil por IA" />} /> : null}
+        {showAi ? <ListItem leading={<LeadingIcon name="paste" />} title="Ajuda da IA para SMS não reconhecidas" subtitle="Só envia o texto já limpo de dados pessoais quando tocares em pedir ajuda." trailing={<Switch testID="sms-ai-consent" value={smsAiConsent} onValueChange={(v) => { setSmsAiConsent(v); snackbar(v ? 'Ajuda da IA para SMS ativada' : 'Ajuda da IA para SMS desativada'); }} accessibilityLabel="Ajuda da IA para SMS não reconhecidas" />} /> : null}
         <ListItem leading={<LeadingIcon name="hub" />} title="Partilhar estatísticas anónimas" subtitle="Envia apenas erros técnicos anónimos (área, mensagem curta, versão da app, plataforma e modelo). Nunca telefone, nome, SMS ou consumo. Desligado, nada sai do telemóvel." trailing={<Switch testID="share-stats" value={settings.shareAnonymousStats} onValueChange={(v) => void update({ shareAnonymousStats: v })} accessibilityLabel="Partilhar estatísticas anónimas" />} />
       </ListGroup>
       <SectionHeader title="Segurança" />

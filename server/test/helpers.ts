@@ -18,11 +18,11 @@ export type Api = {
 };
 
 /** Servidor real numa porta aleatória, com relógio controlável. */
-export async function start(opts: { dbPath?: string; secret?: string; t?: number } = {}): Promise<Api> {
+export async function start(opts: { dbPath?: string; secret?: string; t?: number; diagnosticsToken?: string } = {}): Promise<Api> {
   const dir = opts.dbPath ? null : mkdtempSync(join(tmpdir(), 'ds-'));
   const dbPath = opts.dbPath ?? join(dir!, 'test.db');
   const clock = { t: opts.t ?? new Date('2026-12-10T18:41:00Z').getTime() };
-  const cfg = loadConfig({ NODE_ENV: 'test', AUTH_SECRET: opts.secret ?? 'x'.repeat(40), ACCESS_TOKEN_TTL: '900', PORT: '0' }, { now: () => clock.t, port: 0 });
+  const cfg = loadConfig({ NODE_ENV: 'test', AUTH_SECRET: opts.secret ?? 'x'.repeat(40), ACCESS_TOKEN_TTL: '900', PORT: '0', DIAGNOSTICS_TOKEN: opts.diagnosticsToken ?? '' }, { now: () => clock.t, port: 0 });
   const db = openDb(dbPath);
   const server: Server = await startServer(cfg, db, () => undefined);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

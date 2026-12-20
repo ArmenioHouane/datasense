@@ -19,14 +19,16 @@ const MIN_GAP_MS = 60_000;
 let lastSent = 0;
 let started = false;
 
+const diagnosticsUrl = () => (process.env.EXPO_PUBLIC_DIAGNOSTICS_URL ?? '').trim().replace(/\/+$/, '');
+
 async function send(e: DiagEvent): Promise<void> {
   // Opt-in: sem o switch ligado nada sai do telemóvel.
   if (useSessionStore.getState().settings?.shareAnonymousStats !== true) return;
-  const url = getApiUrl();
-  if (isLocalUrl(url) || Date.now() - lastSent < MIN_GAP_MS) return;
+  const target = diagnosticsUrl() || getApiUrl();
+  if (!target || isLocalUrl(target) || Date.now() - lastSent < MIN_GAP_MS) return;
   lastSent = Date.now();
   try {
-    await globalThis.fetch(`${url}/v1/diagnostics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(buildPayload([e])) });
+    await globalThis.fetch(`${target}/v1/diagnostics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(buildPayload([e])) });
   } catch {
     /* melhor esforço */
   }

@@ -15,6 +15,28 @@ test('diagnóstico anónimo: aceita relatório válido (204) e rejeita inválido
     assert.equal(many.status, 400);
     const noBody = await api.call('POST', '/v1/diagnostics', { rawBody: '' });
     assert.equal(noBody.status, 400);
+    // sem DIAGNOSTICS_TOKEN configurado, o endpoint de leitura fica fechado (404)
+    assert.equal((await api.call('GET', '/v1/diagnostics/recent')).status, 404);
+  } finally {
+    await api.close();
+  }
+});
+
+test('diagnóstico: GET /v1/diagnostics/recent exige DIAGNOSTICS_TOKEN e devolve os mais recentes', async () => {
+  const api = await start({ diagnosticsToken: 'segredo-diag-123' });
+  try {
+    assert.equal((await api.call('GET', '/v1/diagnostics/recent')).status, 401);
+    assert.equal((await api.call('GET', '/v1/diagnostics/recent', { headers: { authorization: 'Bearer errado' } })).status, 401);
+    await api.call('POST', '/v1/diagnostics', { body: { ...ok, model: 'A' } });
+    await api.call('POST', '/v1/diagnostics', { body: { ...ok, model: 'B' } });
+    const r = await api.call('GET', '/v1/diagnostics/recent?limit=1', { headers: { authorization: 'Bearer segredo-diag-123' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.total, 2);
+    assert.equal(r.body.reports.length, 1);
+    assert.equal(r.body.reports[0].model, 'B');
+    const r2 = await api.call('GET', '/v1/diagnostics/recent', { headers: { 'x-diagnostics-token': 'segredo-diag-123' } });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.body.reports.length, 2);
   } finally {
     await api.close();
   }

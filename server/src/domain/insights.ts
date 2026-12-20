@@ -304,6 +304,54 @@ export function ask(question: string, ctx: { views: RecordView[]; usage: UsageRo
       : 'Ainda não tenho dados suficientes. Regista os teus pacotes e deixa o DataSense medir o consumo durante alguns dias.',
   });
 
+  if (/acaba|termina|dura|at[eé] ao fim|chega/.test(q)) {
+    const active = views.filter((v) => v.status === 'active').sort((a, b) => a.activatedAt - b.activatedAt)[0];
+    if (!active) return { intent: 'forecast', calc: null, text: 'Não tens nenhum pacote ativo registado. Regista o teu pacote para calcular a projeção.' };
+    const name = PACKAGES.get(active.packageId)?.name ?? active.packageId;
+    const weekGb = usage.filter((u) => u.hour >= now - 7 * DAY && u.hour < now).reduce((s, u) => s + (u.fg_bytes + u.bg_bytes) / GB, 0);
+    const rate = weekGb > 0.01 ? weekGb / 7 : need?.dailyGb ?? 0;
+    const daysLeft = active.expiresAt ? Math.max(0, (active.expiresAt - now) / DAY) : null;
+    if (rate <= 0.001) return noData('forecast');
+    const daysToEmpty = active.freeGb / rate;
+    const calc = `${fmt(active.freeGb, 2)} GB ÷ ${fmt(rate, 2)} GB/dia = ${fmt(daysToEmpty, 1)} dias`;
+    if (daysLeft !== null && daysToEmpty < daysLeft) {
+      return { intent: 'forecast', text: `Ao ritmo atual (**${gbText(rate)}/dia**), o **${name}** deve acabar em **~${fmt(daysToEmpty, 1)} dias** — antes de expirar (${fmt(daysLeft, 1)} dias restantes).`, calc };
+    }
+    const leftover = daysLeft !== null ? Math.max(0, active.freeGb - rate * daysLeft) : null;
+    return {
+      intent: 'forecast',
+      text: leftover !== null && leftover > 0.05
+        ? `Ao ritmo atual (**${gbText(rate)}/dia**), o **${name}** chega até ao fim da validade e devem sobrar **~${gbText(leftover)}**.`
+        : `Ao ritmo atual (**${gbText(rate)}/dia**), o **${name}** deve durar **~${fmt(daysToEmpty, 1)} dias**.`,
+      calc,
+    };
+  }
+  if (/mais que antes|menos que antes|compara|evolu[cç][aã]o/.test(q)) {
+    const curGb = usage.filter((u) => u.hour >= now - 7 * DAY && u.hour < now).reduce((s, u) => s + (u.fg_bytes + u.bg_bytes) / GB, 0);
+    const prevGb = usage.filter((u) => u.hour >= now - 14 * DAY && u.hour < now - 7 * DAY).reduce((s, u) => s + (u.fg_bytes + u.bg_bytes) / GB, 0);
+    if (curGb <= 0.001 && prevGb <= 0.001) return noData('compare');
+    if (prevGb <= 0.001) return { intent: 'compare', text: `Nos últimos 7 dias usaste **${gbText(curGb)}** em dados móveis, mas ainda não há semana anterior para comparar.`, calc: `7 d: ${fmt(curGb, 2)} GB · anterior: 0 GB` };
+    const diff = curGb - prevGb;
+    const pct = Math.round((diff / prevGb) * 100);
+    const dir = Math.abs(pct) < 5 ? 'praticamente o mesmo' : diff > 0 ? `**${pct}% mais**` : `**${Math.abs(pct)}% menos**`;
+    return {
+      intent: 'compare',
+      text: `Nos últimos 7 dias consumiste ${dir} do que na semana anterior (**${gbText(curGb)}** vs. ${gbText(prevGb)}).`,
+      calc: `(${fmt(curGb, 2)} − ${fmt(prevGb, 2)}) ÷ ${fmt(prevGb, 2)} = ${pct > 0 ? '+' : ''}${pct}%`,
+    };
+  }
+  if (/medi[cç][aã]o|a funcionar|parou|sincron/.test(q)) {
+    const last = usage.reduce((m, u) => Math.max(m, u.hour), 0);
+    if (!last) return { intent: 'health', calc: null, text: 'Ainda não recebi medições de consumo. Confirma a permissão de **Acesso de utilização** em Definições › Privacidade.' };
+    const ageH = Math.max(0, (now - last) / HOUR_MS);
+    return {
+      intent: 'health',
+      text: ageH <= 24
+        ? `Sim, a medição está ativa. A última leitura recebida foi há **${ageH < 1 ? 'menos de 1 h' : `${Math.round(ageH)} h`}**.`
+        : `A última leitura foi há **${Math.round(ageH)} h**. Abre Definições › Medição em segundo plano para confirmar as permissões de bateria.`,
+      calc: null,
+    };
+  }
   if (/gast|paguei|custo/.test(q) && /7 dias|semana/.test(q) && !/compr|recomenda|ideal/.test(q)) {
     const recent = views.filter((v) => v.status !== 'replaced' && v.activatedAt >= now - 7 * DAY);
     if (!recent.length) return noData('spend');

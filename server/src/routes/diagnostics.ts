@@ -1,14 +1,26 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { Router } from '../http/router.ts';
 import type { Config } from '../config.ts';
 import { ApiError } from '../http/errors.ts';
 import { V } from '../http/validate.ts';
 
+const MAX_RECENT = 200;
+
+function tokenMatches(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 /**
- * Diagnóstico técnico anónimo (opt-in no cliente). Não há tabela: regista só uma linha de log
- * estruturado (JSON). Nunca guarda IP nem identificadores — o IP serve apenas para o limite de pedidos.
+ * Diagnóstico técnico anónimo (opt-in no cliente). Não há tabela: regista uma linha de log
+ * estruturado (JSON) e guarda os últimos relatórios em memória para consulta via
+ * GET /v1/diagnostics/recent (protegido por DIAGNOSTICS_TOKEN). Nunca guarda IP nem identificadores.
  */
 export function diagnosticsRoutes(router: Router, cfg: Config, log: (line: Record<string, unknown>) => void = (l) => console.log(JSON.stringify(l))) {
   const hits = new Map<string, { n: number; reset: number }>();
+  const recent: { receivedAt: number; appVersion: string; platform: string; model?: string; events: { area: string; message: string; at: number }[] }[] = [];
   const MAX_PER_HOUR = cfg.env === 'test' ? 1000 : 30;
   const allow = (key: string) => {
     const t = cfg.now();
@@ -39,7 +51,22 @@ export function diagnosticsRoutes(router: Router, cfg: Config, log: (line: Recor
       ev.done();
       events.push({ area: area!, message: message!, at: at! });
     }
+    const entry = { receivedAt: cfg.now(), appVersion: appVersion!, platform: platform!, ...(model ? { model } : {}), events };
+    recent.push(entry);
+    if (recent.length > MAX_RECENT) recent.shift();
     log({ level: 'info', kind: 'client_diagnostics', requestId: c.requestId, appVersion, platform, model, events });
     return { status: 204 };
+  }, { auth: false });
+
+  router.add('GET', '/v1/diagnostics/recent', (c) => {
+    const expected = (cfg.diagnosticsToken ?? '').trim();
+    if (!expected) throw new ApiError(404, 'NOT_FOUND', 'Rota inexistente');
+    const auth = c.req.headers.authorization ?? '';
+    const rawHeader = Array.isArray(c.req.headers['x-diagnostics-token']) ? c.req.headers['x-diagnostics-token'][0] : c.req.headers['x-diagnostics-token'];
+    const provided = (typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : (rawHeader ?? '').trim());
+    if (!provided || !tokenMatches(expected, provided)) throw new ApiError(401, 'UNAUTHORIZED', 'Token inválido');
+    const rawLimit = Number(c.query.get('limit') ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(MAX_RECENT, Math.max(1, Math.trunc(rawLimit))) : 50;
+    return { body: { total: recent.length, reports: recent.slice(-limit).reverse() } };
   }, { auth: false });
 }

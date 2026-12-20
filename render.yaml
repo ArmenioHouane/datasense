@@ -22,6 +22,9 @@ services:
       # Chave do fornecedor de IA (TokenHarbor). Pedida no primeiro deploy e guardada só no Render.
       - key: LLM_API_KEY
         sync: false
+      # Token opcional para consultar GET /v1/diagnostics/recent (vazio = rota fechada).
+      - key: DIAGNOSTICS_TOKEN
+        sync: false
       # A app em modo local não tem conta: identifica-se por um id de instalação, com limites.
       - key: ASSISTANT_ANON
         value: "1"

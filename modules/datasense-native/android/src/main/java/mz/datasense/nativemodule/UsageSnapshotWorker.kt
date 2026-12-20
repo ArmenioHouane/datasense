@@ -65,6 +65,7 @@ internal class UsageSnapshotWorker(context: Context, params: WorkerParameters) :
       perApp.entries.sortedByDescending { it.value.second }.take(5).forEach { (pkg, v) ->
         top.put(JSONObject().put("pkg", pkg).put("label", v.first).put("bytes", v.second))
       }
+      val pkgRemaining = estimatePackageRemaining(ctx, now)
       val json = JSONObject()
         .put("updatedAt", now)
         .put("lastRunAt", now)
@@ -72,9 +73,13 @@ internal class UsageSnapshotWorker(context: Context, params: WorkerParameters) :
         .put("mobileBytesToday", today)
         .put("mobileBytesLast24h", last24)
         .put("topApps", top)
+      if (pkgRemaining != null) {
+        json.put("pkgRemainingBytes", pkgRemaining.first)
+        json.put("pkgExpiresAt", pkgRemaining.second)
+      }
       prefs(ctx).edit().putString(KEY, json.toString()).apply()
       DataSenseWidgetProvider.updateAll(ctx)
-      checkLowBalance(ctx, now)
+      checkLowBalance(ctx, now, pkgRemaining?.first)
       return Result.success()
     } catch (e: Exception) {
       record(ctx, now, e.javaClass.simpleName + ": " + (e.message ?: ""))
@@ -92,20 +97,29 @@ internal class UsageSnapshotWorker(context: Context, params: WorkerParameters) :
     return c.timeInMillis.toDouble()
   }
 
-  /** Saldo estimado = livre na linha de base − consumo móvel do aparelho desde então; avisa (1×/dia) abaixo do limiar. */
-  private fun checkLowBalance(ctx: Context, now: Long) {
+  /** Devolve (bytesRestantes, expiresAt) se houver pacote ativo vigiado, senão null. */
+  private fun estimatePackageRemaining(ctx: Context, now: Long): Pair<Double, Long>? {
     val w = watchPrefs(ctx)
     val baseline = w.getLong(W_AT, 0L)
     val total = w.getFloat(W_TOTAL, 0f).toDouble()
-    if (baseline <= 0L || total <= 0.0) return
+    if (baseline <= 0L || total <= 0.0) return null
     val expires = w.getLong(W_EXPIRES, 0L)
-    if (expires in 1..now) return // pacote já expirou
+    if (expires in 1..now) return null // pacote já expirou
+    val used = HourlyByApp(ctx).deviceTotals(baseline, now)["mobileBytes"] as? Double ?: return null
+    val remaining = maxOf(0.0, w.getFloat(W_REMAINING, 0f).toDouble() - used)
+    return remaining to expires
+  }
+
+  /** Saldo estimado = livre na linha de base − consumo móvel do aparelho desde então; avisa (1×/dia) abaixo do limiar. */
+  private fun checkLowBalance(ctx: Context, now: Long, precomputedRemaining: Double?) {
+    val w = watchPrefs(ctx)
+    val total = w.getFloat(W_TOTAL, 0f).toDouble()
+    val remaining = precomputedRemaining ?: return
+    if (total <= 0.0) return
     if (w.getLong(W_NOTIFIED, 0L) > now - 24 * HOUR) return
-    val used = HourlyByApp(ctx).deviceTotals(baseline, now)["mobileBytes"] as? Double ?: return
-    val remaining = w.getFloat(W_REMAINING, 0f).toDouble() - used
     val pct = w.getFloat(W_PCT, 15f).toDouble()
     if (remaining / total * 100.0 > pct) return
-    if (notifyLow(ctx, maxOf(remaining, 0.0))) w.edit().putLong(W_NOTIFIED, now).apply()
+    if (notifyLow(ctx, remaining)) w.edit().putLong(W_NOTIFIED, now).apply()
   }
 
   private fun notifyLow(ctx: Context, remainingBytes: Double): Boolean {

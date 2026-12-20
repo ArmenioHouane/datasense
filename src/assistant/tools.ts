@@ -1,4 +1,4 @@
-import type { AppsUsage, Heatmap, HistoryFilter, Insight, OperatorId, PackageRecord, RecordList, UsageOverview, Need, PlanOption } from '../api/types';
+import type { AppsUsage, Heatmap, HistoryFilter, Insight, OperatorId, PackageRecord, RecordList, UsageDaily, UsageOverview, Need, PlanOption } from '../api/types';
 
 /** Parte da API de que as tools precisam (estrutural: `api` de rn/api.ts cumpre-a). */
 export type ToolApi = {
@@ -6,6 +6,7 @@ export type ToolApi = {
   usage: {
     apps: (from: number, to: number, opts?: { net?: 'mobile' | 'wifi' | 'all' }) => Promise<AppsUsage>;
     overview: (from: number, to: number) => Promise<UsageOverview>;
+    daily?: (days?: number) => Promise<UsageDaily>;
     heatmap: (from: number, to: number, opts?: { net?: 'mobile' | 'wifi' | 'all' }) => Promise<Heatmap>;
   };
   insights: { list: () => Promise<{ insights: Insight[] }>; ideal: (operator?: OperatorId) => Promise<{ need: Need | null; options: PlanOption[] }> };
@@ -304,9 +305,12 @@ async function run(name: string, input: Record<string, unknown>, e: ToolEnv): Pr
       return { operator: e.operator, packages: l.slice(0, 30).map((p) => ({ packageId: p.packageId, name: String(p.name).slice(0, 50), priceMzn: Math.round(p.priceMzn), gb: r2(p.gb), validityDays: p.validityDays })) };
     }
     case 'get_usage_by_day': {
-      // O servidor só dá o consumo diário via overview (o heatmap agrega por dia da SEMANA e hora, não por data):
-      // um overview por dia local, em pequenos lotes.
       const days = intIn(input.days, 7, 1, 30);
+      if (e.api.usage.daily) {
+        const d = await e.api.usage.daily(days);
+        return { days: d.days, timeZone: d.timeZone, todayIsPartial: true, totalMobileGb: r2(d.totalMobileGb), byDay: d.byDay.map((x) => ({ day: x.day, mobileGb: r2(x.mobileGb), wifiGb: r2(x.wifiGb) })) };
+      }
+      // Fallback para ambientes/testes sem /v1/usage/daily: um overview por dia local, em pequenos lotes.
       let tz = e.timeZone || 'UTC';
       try { zoned(now, tz); } catch { tz = 'UTC'; }
       const today = localDayStart(now, tz);

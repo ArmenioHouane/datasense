@@ -1,7 +1,7 @@
 import type { Client } from './client.ts';
 import type { AssistantRequest, AssistantResponse } from '../assistant/types.ts';
 import type {
-  Answer, AppsUsage, Catalog, CreateRecordBody, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, Session, Settings, Tokens, UsageBucket, UsageOverview, UsageUploadResult, User,
+  Answer, AppsUsage, Catalog, CreateRecordBody, Heatmap, HistoryFilter, Insight, Need, OperatorId, PackageRecord, PlanOption, Reconciliation, RecordList, Session, Settings, Tokens, UsageBucket, UsageDaily, UsageOverview, UsageUploadResult, User,
 } from './types.ts';
 
 type RestoreCounts = { received: number; imported: number; skipped: number };
@@ -54,6 +54,7 @@ export function endpoints(c: Client) {
       upload: (buckets: UsageBucket[], deviceId?: string) => request<UsageUploadResult>('/v1/usage', { method: 'POST', body: deviceId ? { buckets, deviceId } : { buckets }, idempotencyKey: `usage-${buckets[0]?.hour ?? 0}-${buckets.length}` }),
       apps: (from: number, to: number, opts: { net?: 'mobile' | 'wifi' | 'all'; sim?: number } = {}) => request<AppsUsage>('/v1/usage/apps', { query: { from, to, net: opts.net, sim: opts.sim } }),
       overview: (from: number, to: number) => request<UsageOverview>('/v1/usage/overview', { query: { from, to } }),
+      daily: (days = 7) => request<UsageDaily>('/v1/usage/daily', { query: { days } }),
       heatmap: (from: number, to: number, opts: { packageName?: string; background?: boolean; net?: 'mobile' | 'wifi' | 'all'; sim?: number } = {}) =>
         request<Heatmap>('/v1/usage/heatmap', { query: { from, to, package: opts.packageName, mode: opts.background ? 'background' : undefined, net: opts.net, sim: opts.sim } }),
     },

@@ -254,7 +254,31 @@ test('insights, pacote ideal e perguntar usam os dados reais', async () => {
     const preBal = await api.call('POST', '/v1/ask', { token, body: { question: 'qual é o meu saldo?' } });
     assert.equal(preBal.body.intent, 'balance');
     assert.ok(preBal.body.calc);
+    const preForecast = await api.call('POST', '/v1/ask', { token, body: { question: 'Quando acaba o meu pacote?' } });
+    assert.equal(preForecast.body.intent, 'forecast');
+    assert.ok(preForecast.body.calc);
     await api.call('DELETE', `/v1/records/${pre.body.record.id}`, { token });
+
+    // rota diária única (/v1/usage/daily) + intents offline de comparação e medição
+    const h0 = Math.floor(now / H) * H;
+    await api.call('POST', '/v1/usage', {
+      token,
+      body: {
+        buckets: [
+          { hour: h0 - H, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 512 * 1024 * 1024, bgBytes: 0, net: 'mobile' },
+          { hour: h0 - 9 * D, packageName: 'com.whatsapp', label: 'WhatsApp', fgBytes: 256 * 1024 * 1024, bgBytes: 0, net: 'mobile' },
+        ],
+      },
+    });
+    const daily = await api.call('GET', '/v1/usage/daily?days=7', { token });
+    assert.equal(daily.status, 200);
+    assert.equal(daily.body.byDay.length, 7);
+    assert.ok(daily.body.totalMobileGb > 0.45);
+    const cmp = await api.call('POST', '/v1/ask', { token, body: { question: 'Gasto mais que antes?' } });
+    assert.equal(cmp.body.intent, 'compare');
+    assert.ok(cmp.body.calc);
+    const health = await api.call('POST', '/v1/ask', { token, body: { question: 'A medição está a funcionar?' } });
+    assert.equal(health.body.intent, 'health');
 
     for (const k of [4, 3, 2, 1]) {
       const r = await api.call('POST', '/v1/records', { token, body: { packageId: 'v-semanal200', activatedAt: now - k * 7 * D - 3 * H, mode: 'new' } });

@@ -42,6 +42,8 @@ jobs:
       EXPO_PUBLIC_LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       # Relay do assistente de IA (opcional; só se não houver chave embutida).
       EXPO_PUBLIC_ASSISTANT_URL: ${{ vars.ASSISTANT_URL || '' }}
+      # Servidor de diagnóstico anónimo (opcional; usado mesmo em modo local quando o utilizador ativa a opção).
+      EXPO_PUBLIC_DIAGNOSTICS_URL: ${{ vars.DIAGNOSTICS_URL || '' }}
       # HTTP em claro só em builds manuais de teste; nas tags (release) fica desligado.
       DS_ALLOW_HTTP: ${{ startsWith(github.ref, 'refs/tags/v') && '' || '1' }}
       # Assinatura de release (secrets; vazios em forks => chave debug). DS_KEYSTORE_PATH é definido no passo do keystore.

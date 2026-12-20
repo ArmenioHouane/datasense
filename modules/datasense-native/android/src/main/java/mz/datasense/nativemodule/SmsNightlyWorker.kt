@@ -51,7 +51,7 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
       val today = dayKey(now)
       var notified = false
       if (count > 0 && p.getLong(K_NOTIFIED_DAY, -1L) != today) {
-        notified = notify(ctx)
+        notified = notify(ctx, count)
         if (notified) p.edit().putLong(K_NOTIFIED_DAY, today).apply()
       }
       record(ctx, now, count, notified, null)
@@ -61,7 +61,7 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
     return Result.success() // o próximo ciclo (24 h) tenta de novo; retry com backoff só gastaria bateria
   }
 
-  private fun notify(ctx: Context): Boolean {
+  private fun notify(ctx: Context, count: Int): Boolean {
     if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) return false
     val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
     if (Build.VERSION.SDK_INT >= 26) {
@@ -76,9 +76,10 @@ internal class SmsNightlyWorker(context: Context, params: WorkerParameters) : Wo
     val pi = launch?.let { PendingIntent.getActivity(ctx, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
     val icon = ctx.resources.getIdentifier("notification_icon", "drawable", ctx.packageName).takeIf { it != 0 } ?: ctx.applicationInfo.icon
     val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx)
+    val message = if (count == 1) "Há 1 SMS de pacote por confirmar." else "Há $count SMS de pacotes por confirmar."
     b.setSmallIcon(icon)
       .setContentTitle("DataSense")
-      .setContentText("Há SMS de pacotes por confirmar.")
+      .setContentText(message)
       .setAutoCancel(true)
       .setOnlyAlertOnce(true)
       .setCategory(Notification.CATEGORY_STATUS)

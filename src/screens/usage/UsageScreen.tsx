@@ -130,7 +130,7 @@ export function UsageScreen({ navigation }: TabScreenProps<'Usage'>) {
   const colors: ColorProp[] = rows.map((r, i) => (r.key === 'other' || r.key === 'system' ? 'outlineVariant' : appStyle(r.key, i, dark).chart));
 
   return (
-    <Scaffold title="Consumo" refreshing={res.refreshing} onRefresh={() => { void syncUsage().then(() => res.reload()); }} actions={<IconButton icon="schedule" accessibilityLabel="Horas e comportamento" onPress={() => navigation.navigate('Behavior')} />}>
+    <Scaffold title="Consumo" refreshing={res.refreshing} onRefresh={() => { void syncUsage(true).then(() => res.reload()); }} actions={<IconButton icon="schedule" accessibilityLabel="Horas e comportamento" onPress={() => navigation.navigate('Behavior')} />}>
       <ConnectedButtonGroup style={{ marginBottom: 12 }} value={range} onChange={setRange} options={[{ key: 0, label: 'Hoje', testID: 'rg-0' }, { key: 1, label: active ? 'Este pacote' : '7 dias', testID: 'rg-1' }, { key: 2, label: '30 dias', testID: 'rg-2' }]} />
       <View style={{ flexDirection: 'row', marginBottom: 16 }}>
         <FilterChip testID="filters-btn" icon="tune" selected={net !== 'mobile' || traffic !== 'all'} label={`${net === 'mobile' ? 'Dados móveis' : 'Wi‑Fi'} · ${TRAFFIC.find((t) => t.key === traffic)!.label}`} onPress={() => setFilters(true)} />

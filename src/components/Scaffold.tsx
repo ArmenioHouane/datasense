@@ -58,7 +58,7 @@ export function Scaffold({ title, largeTitle, subtitle, back = false, onBack, le
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[colors.primary]} progressBackgroundColor={colors.surfaceContainerHigh} /> : undefined}
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y } } }], { useNativeDriver: false, listener: onScrollY ? (e: { nativeEvent: { contentOffset: { y: number } } }) => onScrollY(e.nativeEvent.contentOffset.y) : undefined })}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y } } }], { useNativeDriver: true, listener: onScrollY ? (e: { nativeEvent: { contentOffset: { y: number } } }) => onScrollY(e.nativeEvent.contentOffset.y) : undefined })}
         contentContainerStyle={[{ paddingHorizontal: 16, paddingBottom: bottomInset + insets.bottom }, contentStyle]}
       >
         {big && !fixedTitle ? (

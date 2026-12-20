@@ -62,7 +62,6 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
     useCallback(() => {
       const tick = () => {
         void useDataStore.getState().refresh();
-        void useDataStore.getState().syncUsage();
       };
       tick();
       const id = setInterval(tick, 60_000);
@@ -115,7 +114,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
   };
   return (
     <View style={{ flex: 1 }}>
-      <Scaffold leading={top} actions={topActions} largeTitle={null} bottomInset={120} onScrollY={(y) => setExtended(y < 80)} refreshing={manual} onRefresh={() => { setManual(true); void Promise.allSettled([data.refresh(), data.syncUsage(), loadExtras()]).finally(() => setManual(false)); }}>
+      <Scaffold leading={top} actions={topActions} largeTitle={null} bottomInset={120} onScrollY={(y) => setExtended(y < 80)} refreshing={manual} onRefresh={() => { setManual(true); void Promise.allSettled([data.refresh(), data.syncUsage(true), loadExtras()]).finally(() => setManual(false)); }}>
         <Text variant="headlineMedium" style={{ marginHorizontal: 4, marginBottom: 16 }}>Olá, {user.name.split(' ')[0]}</Text>
         <StatusBanner offline={data.offline} pending={data.pendingOps.length} syncing={data.syncing} />
         <SmsDetections compact />

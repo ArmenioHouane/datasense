@@ -97,6 +97,7 @@ export type AppUsage = { packageName: string; label: string; fgGb: number; bgGb:
 export type AppsUsage = { from: number; to: number; net?: NetKind | 'all'; totalGb: number; backgroundGb: number; apps: AppUsage[] };
 export type NetTotals = { gb: number; backgroundGb: number; lastHour: number | null };
 export type UsageOverview = { from: number; to: number; mobile: NetTotals; wifi: NetTotals; sims: { sim: number; gb: number }[] };
+export type UsageDaily = { days: number; timeZone: string; totalMobileGb: number; byDay: { day: string; mobileGb: number; wifiGb: number }[] };
 export type Heatmap = { from: number; to: number; net?: NetKind | 'all'; timeZone: string; mb: number[][]; peak: { day: number; hour: number; mb: number }; hourTotals: number[] };
 
 export type Insight = { id: string; kind: 'alert' | 'saving' | 'usage'; tone: 'warning' | 'error' | 'tertiary' | 'teal' | 'success'; icon: string; title: string; body: string; at: number; target: string };

@@ -46,11 +46,21 @@ class DataSenseWidgetProvider : AppWidgetProvider() {
         views.setViewVisibility(R.id.datasense_widget_line2, View.GONE)
         views.setViewVisibility(R.id.datasense_widget_line3, View.GONE)
       } else {
+        val now = System.currentTimeMillis()
         val today = formatBytes(o.optDouble("mobileBytesToday", 0.0))
         val last24 = formatBytes(o.optDouble("mobileBytesLast24h", 0.0))
-        val age = formatAge(System.currentTimeMillis() - o.optDouble("updatedAt", 0.0).toLong())
-        views.setTextViewText(R.id.datasense_widget_title, "Hoje: $today")
-        views.setTextViewText(R.id.datasense_widget_line2, "Últimas 24 h: $last24")
+        val age = formatAge(now - o.optDouble("updatedAt", 0.0).toLong())
+        val hasPkg = o.has("pkgRemainingBytes") && !o.isNull("pkgRemainingBytes")
+        val expires = o.optLong("pkgExpiresAt", 0L)
+        if (hasPkg && (expires == 0L || expires > now)) {
+          val rem = formatBytes(o.optDouble("pkgRemainingBytes", 0.0))
+          val left = if (expires > now) " · ${formatLeft(expires - now)}" else ""
+          views.setTextViewText(R.id.datasense_widget_title, "Livre: $rem$left")
+          views.setTextViewText(R.id.datasense_widget_line2, "Hoje: $today · 24 h: $last24")
+        } else {
+          views.setTextViewText(R.id.datasense_widget_title, "Hoje: $today")
+          views.setTextViewText(R.id.datasense_widget_line2, "Últimas 24 h: $last24")
+        }
         views.setViewVisibility(R.id.datasense_widget_line2, View.VISIBLE)
         val hasError = !o.isNull("lastError") && o.optString("lastError").isNotEmpty()
         views.setTextViewText(R.id.datasense_widget_line3, if (hasError) "Atualização falhou · $age" else age)
@@ -83,6 +93,11 @@ class DataSenseWidgetProvider : AppWidgetProvider() {
         min < 1440 -> "há ${min / 60} h"
         else -> "há ${min / 1440} d"
       }
+    }
+
+    internal fun formatLeft(ms: Long): String {
+      val hours = maxOf(1L, ms / 3_600_000L)
+      return if (hours < 24L) "${hours} h" else "${hours / 24L} d"
     }
   }
 }
